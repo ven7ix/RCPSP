@@ -8,11 +8,13 @@
 //! - `solver` — удобные точки входа (`compute`, `compute_improved`, `find_best`);
 //! - `leaderboard` — сравнение стратегий и алгоритмов на множестве сидов;
 //! - `visualization` — диаграмма Ганта расписания в формате SVG;
+//! - `instance` — задача из JSON-файла вместо случайной генерации;
 //! - `schedule_generator` — генерация случайной задачи.
 
 pub mod critical_path;
 pub mod improvement;
 pub mod indices;
+pub mod instance;
 pub mod job;
 pub mod leaderboard;
 pub mod priority;

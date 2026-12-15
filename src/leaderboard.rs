@@ -90,6 +90,29 @@ impl StrategyStats {
 }
 
 pub fn run_leaderboard(config: &GenerationConfig) {
+    let seeds = config.random_seed..config.random_seed + config.seed_count;
+    let schedules = seeds.map(|seed| {
+        let mut seeded_config = config.clone();
+        seeded_config.random_seed = seed;
+        let mut schedule = generate_schedule(&seeded_config);
+        schedule.random_seed = seed; // воспроизводимая стратегия Random
+        (seed, schedule)
+    });
+
+    let mut example = generate_schedule(config);
+    example.random_seed = config.random_seed;
+    run_on_schedules(schedules, config.seed_count as usize, &example, &format!("сид {}", config.random_seed));
+}
+
+/// Лидерборд на одной заданной задаче (например, загруженной из JSON): одно расписание на стратегию.
+pub fn run_leaderboard_for_instance(schedule: &Schedule) {
+    let seed = schedule.random_seed;
+    run_on_schedules(std::iter::once((seed, schedule.clone())), 1, schedule, "задача из файла");
+}
+
+/// Общая часть: прогоняет все режимы и стратегии на каждой задаче, сохраняет лидерборды
+/// и диаграммы лучших расписаний для `example`.
+fn run_on_schedules(schedules: impl Iterator<Item = (u64, Schedule)>, total: usize, example: &Schedule, example_label: &str) {
     // Статистика по каждому режиму; порядок совпадает с `Mode::ALL`.
     let mut stats: Vec<Vec<StrategyStats>> = Mode::ALL
         .iter()
@@ -101,14 +124,8 @@ pub fn run_leaderboard(config: &GenerationConfig) {
         })
         .collect();
 
-    let seeds = config.random_seed..config.random_seed + config.seed_count;
-    for (index, seed) in seeds.enumerate() {
-        let mut seeded_config = config.clone();
-        seeded_config.random_seed = seed;
-        let mut base_schedule = generate_schedule(&seeded_config);
-        base_schedule.random_seed = seed; // воспроизводимая стратегия Random
-
-        println!("Seed {:>4}/{} ", index + 1, config.seed_count);
+    for (index, (seed, base_schedule)) in schedules.enumerate() {
+        println!("Seed {:>4}/{total} ", index + 1);
 
         for (mode, mode_stats) in Mode::ALL.iter().zip(&mut stats) {
             match run_seed(&base_schedule, *mode) {
@@ -126,21 +143,18 @@ pub fn run_leaderboard(config: &GenerationConfig) {
         }
     }
 
-    save_example_schedules(config);
+    save_example_schedules(example, example_label);
 }
 
-/// Для первого сида строит лучшее расписание каждого режима и рисует его диаграммой Ганта.
-fn save_example_schedules(config: &GenerationConfig) {
-    let mut base_schedule = generate_schedule(config);
-    base_schedule.random_seed = config.random_seed;
-
+/// Строит лучшее расписание каждого режима для `base_schedule` и рисует его диаграммой Ганта.
+fn save_example_schedules(base_schedule: &Schedule, label: &str) {
     for mode in Mode::ALL {
-        let Some((schedule, strategy)) = Schedule::find_best(&base_schedule, mode.scheduler, mode.improve_rounds) else {
+        let Some((schedule, strategy)) = Schedule::find_best(base_schedule, mode.scheduler, mode.improve_rounds) else {
             eprintln!("{}: no strategy could build the schedule, image skipped", mode.label());
             continue;
         };
         let filename = mode.schedule_image_name();
-        let title = format!("{}, стратегия {strategy:?}, сид {}", mode.label(), config.random_seed);
+        let title = format!("{}, стратегия {strategy:?}, {label}", mode.label());
         match schedule.save_svg(&filename, &title) {
             Ok(()) => println!("Schedule image saved to {filename}"),
             Err(e) => eprintln!("Failed to save schedule image {filename}: {e}"),
