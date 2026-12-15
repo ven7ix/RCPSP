@@ -344,3 +344,51 @@ fn improvement_never_increases_batch_tardiness() {
     assert!(zero_stays_zero > 0, "the test must contain schedules without tardiness");
     assert!(tardiness_decreased > 0, "the test must contain schedules whose tardiness improves");
 }
+
+#[test]
+fn improvement_with_any_tiebreaks_is_valid_and_never_worse() {
+    use rcpsp::improvement::ImproveConfig;
+    let tiebreaks = [Tiebreak::None, Tiebreak::PreviousStart, Tiebreak::DueTime, Tiebreak::Priority, Tiebreak::OperationDueDate];
+    for seed in 0..6 {
+        let base = generate_schedule(&test_config(seed));
+        for algorithm in schedulers::ALL {
+            for &backward in &tiebreaks {
+                for &forward in &tiebreaks {
+                    let config = ImproveConfig { max_rounds: DEFAULT_IMPROVE_ROUNDS, backward, forward };
+                    let mut schedule = base.clone();
+                    schedule.compute(algorithm, SortStrategy::EarliestOperationDueDate).unwrap();
+                    let before = schedule.quality();
+                    schedule.improve_with(algorithm, &config).unwrap();
+                    assert_valid(&schedule, &format!("{algorithm:?} {backward:?}/{forward:?} seed {seed}"));
+                    assert!(schedule.quality() <= before, "{algorithm:?} {backward:?}/{forward:?} seed {seed}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn default_improve_config_matches_plain_improve() {
+    use rcpsp::improvement::ImproveConfig;
+    let base = generate_schedule(&test_config(3));
+    for algorithm in schedulers::ALL {
+        let mut a = base.clone();
+        a.compute(algorithm, SortStrategy::DueTimeThenPriority).unwrap();
+        let mut b = a.clone();
+        a.improve(algorithm, DEFAULT_IMPROVE_ROUNDS).unwrap();
+        b.improve_with(algorithm, &ImproveConfig::default()).unwrap();
+        assert_eq!(a.quality(), b.quality());
+    }
+}
+
+#[test]
+fn operation_due_date_prefers_the_operation_with_a_long_tail() {
+    // Операции 0 и 1 одной партии конкурируют за единственный ресурс. За операцией 1 идёт хвост 10
+    // (операция 2), за операцией 0 хвоста нет, поэтому по сроку операции 1 должна начаться первой
+    // (при равных ключах победила бы операция 0 как более ранняя).
+    let mut schedule = build(&[1, 1], &[0], &[(2, 0, 0), (2, 0, 0), (10, 0, 1)], &[(1, 2)]);
+    schedule.batches[0].due_time = 20;
+    schedule.compute_serial(SortStrategy::EarliestOperationDueDate).unwrap();
+    let start = |id: usize| schedule.operations[id].scheduled_span.unwrap().start;
+    assert!(start(1) < start(0), "{} {}", start(1), start(0));
+}
