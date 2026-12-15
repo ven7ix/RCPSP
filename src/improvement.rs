@@ -62,9 +62,11 @@ impl Schedule {
         Ok(candidate)
     }
 
-    /// Улучшает уже построенное расписание повторными двусторонними проходами, пока длительность
-    /// уменьшается, но не более `max_rounds` раз. Принимаются только строго лучшие результаты,
-    /// поэтому длительность никогда не растёт. Возвращает число принятых проходов.
+    /// Улучшает уже построенное расписание повторными двусторонними проходами, пока качество
+    /// растёт, но не более `max_rounds` раз. Качество — `Schedule::quality`: сначала суммарное
+    /// опоздание партий, затем длительность. Принимаются только строго лучшие результаты,
+    /// поэтому опоздание никогда не растёт, а при равном опоздании не растёт и длительность.
+    /// Возвращает число принятых проходов.
     pub fn improve(&mut self, scheduler: &dyn Scheduler, max_rounds: usize) -> Result<usize, String> {
         if self
             .operations
@@ -77,7 +79,7 @@ impl Schedule {
         let mut accepted = 0;
         while accepted < max_rounds {
             let candidate = self.justified(scheduler)?;
-            if candidate.total_execute_time() >= self.total_execute_time() {
+            if candidate.quality() >= self.quality() {
                 break;
             }
             *self = candidate;

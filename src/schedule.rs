@@ -122,6 +122,29 @@ impl Schedule {
             .unwrap_or(0)
     }
 
+    /// Суммарное опоздание партий: у каждой партии берётся окончание её последней операции,
+    /// и считается, на сколько оно позже `due_time` (0, если партия успела).
+    pub fn total_tardiness(&self) -> u64 {
+        let mut batch_end: Vec<Time> = vec![0; self.batches.len()];
+        for op in &self.operations {
+            if let Some(span) = op.scheduled_span {
+                let end = &mut batch_end[op.assigned_batch_id];
+                *end = (*end).max(span.end);
+            }
+        }
+        batch_end
+            .iter()
+            .zip(&self.batches)
+            .map(|(&end, batch)| u64::from(end.saturating_sub(batch.due_time)))
+            .sum()
+    }
+
+    /// Качество расписания, меньше — лучше: сначала суммарное опоздание партий, затем длительность.
+    /// Именно по нему улучшение принимает результат и `find_best` выбирает расписание.
+    pub fn quality(&self) -> (u64, Time) {
+        (self.total_tardiness(), self.total_execute_time())
+    }
+
     pub fn print(&self, schedule_name: &str) {
         println!("schedule ({schedule_name}):");
 
@@ -133,12 +156,14 @@ impl Schedule {
         }
 
         println!("total execute time: {}", self.total_execute_time());
+        println!("total batch tardiness: {}", self.total_tardiness());
     }
 
     pub fn save_to_file(&self, filename: &str, strategy_name: &str) -> std::io::Result<()> {
         let mut file = std::io::BufWriter::new(std::fs::File::create(filename)?);
         writeln!(file, "Schedule generated with strategy: {strategy_name}")?;
         writeln!(file, "Total execute time: {}", self.total_execute_time())?;
+        writeln!(file, "Total batch tardiness: {}", self.total_tardiness())?;
         writeln!(file, "Operations:")?;
 
         for op in &self.operations {

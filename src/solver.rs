@@ -32,7 +32,7 @@ impl Schedule {
         self.compute(&ParallelScheduler, strategy)
     }
 
-    /// Перебирает все стратегии и возвращает расписание с наименьшей длительностью.
+    /// Перебирает все стратегии и возвращает расписание с наилучшим качеством (см. `Schedule::quality`: опоздание партий, затем длительность).
     /// При `improve_rounds > 0` каждое расписание дополнительно улучшается двусторонним проходом.
     /// `None`, если ни одна стратегия не смогла построить расписание.
     pub fn find_best(original: &Schedule, scheduler: &dyn Scheduler, improve_rounds: usize) -> Option<(Schedule, SortStrategy)> {
@@ -48,6 +48,6 @@ impl Schedule {
                     }
                 }
             })
-            .min_by_key(|(schedule, _)| schedule.total_execute_time())
+            .min_by_key(|(schedule, _)| schedule.quality())
     }
 }
