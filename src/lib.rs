@@ -7,6 +7,7 @@
 //! - `improvement` — двусторонний проход, улучшающий готовое расписание;
 //! - `solver` — удобные точки входа (`compute`, `compute_improved`, `find_best`);
 //! - `leaderboard` — сравнение стратегий и алгоритмов на множестве сидов;
+//! - `visualization` — диаграмма Ганта расписания в формате SVG;
 //! - `schedule_generator` — генерация случайной задачи.
 
 pub mod critical_path;
@@ -20,4 +21,5 @@ pub mod schedule_generator;
 pub mod schedulers;
 pub mod solver;
 pub mod time;
+pub mod visualization;
 pub mod worker;

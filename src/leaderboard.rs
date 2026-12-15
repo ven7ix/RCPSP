@@ -25,15 +25,41 @@ impl Mode {
         format!("{}{suffix}", self.scheduler.name())
     }
 
+    fn suffix(&self) -> String {
+        let improved = if self.improve_rounds > 0 { "_improved" } else { "" };
+        format!("{}{improved}", self.scheduler.name()).to_lowercase()
+    }
+
     fn file_name(&self) -> String {
-        let suffix = if self.improve_rounds > 0 { "_improved" } else { "" };
-        format!("leaderboard_{}{suffix}.txt", self.scheduler.name()).to_lowercase()
+        format!("leaderboard_{}.txt", self.suffix())
+    }
+
+    fn schedule_image_name(&self) -> String {
+        format!("schedule_{}.svg", self.suffix())
+    }
+}
+
+/// Показатели одного построенного расписания.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Outcome {
+    time: Time,
+    /// Суммарное опоздание партий.
+    total_tardiness: u64,
+    /// Наибольшее опоздание среди партий.
+    max_tardiness: Time,
+}
+
+impl Outcome {
+    fn of(schedule: &Schedule) -> Self {
+        Self { time: schedule.total_execute_time(), total_tardiness: schedule.total_tardiness(), max_tardiness: schedule.max_tardiness() }
     }
 }
 
 struct StrategyStats {
     strategy: SortStrategy,
     total_time: u64,
+    total_tardiness: u64,
+    max_tardiness: u64,
     /// Сумма мест по всем запускам (меньше — лучше).
     rank_sum: usize,
     run_count: usize,
@@ -41,11 +67,25 @@ struct StrategyStats {
 
 impl StrategyStats {
     fn new(strategy: SortStrategy) -> Self {
-        Self { strategy, total_time: 0, rank_sum: 0, run_count: 0 }
+        Self { strategy, total_time: 0, total_tardiness: 0, max_tardiness: 0, rank_sum: 0, run_count: 0 }
+    }
+
+    fn average(&self, sum: u64) -> f64 {
+        if self.run_count == 0 { 0.0 } else { sum as f64 / self.run_count as f64 }
     }
 
     fn avg_time(&self) -> f64 {
-        if self.run_count == 0 { 0.0 } else { self.total_time as f64 / self.run_count as f64 }
+        self.average(self.total_time)
+    }
+
+    /// Среднее по запускам суммарное опоздание партий.
+    fn avg_total_tardiness(&self) -> f64 {
+        self.average(self.total_tardiness)
+    }
+
+    /// Среднее по запускам наибольшее опоздание партии.
+    fn avg_max_tardiness(&self) -> f64 {
+        self.average(self.max_tardiness)
     }
 }
 
@@ -72,7 +112,7 @@ pub fn run_leaderboard(config: &GenerationConfig) {
 
         for (mode, mode_stats) in Mode::ALL.iter().zip(&mut stats) {
             match run_seed(&base_schedule, *mode) {
-                Ok(times) => accumulate(&times, mode_stats),
+                Ok(outcomes) => accumulate(&outcomes, mode_stats),
                 // Сид пропускается целиком, чтобы сбой не искажал места остальных стратегий.
                 Err(e) => eprintln!("Seed {seed}: {} failed: {e}", mode.label()),
             }
@@ -85,36 +125,60 @@ pub fn run_leaderboard(config: &GenerationConfig) {
             eprintln!("Failed to save leaderboard {filename}: {e}");
         }
     }
+
+    save_example_schedules(config);
 }
 
-/// Длительность расписания для каждой стратегии (в порядке `SortStrategy::all()`).
-fn run_seed(base_schedule: &Schedule, mode: Mode) -> Result<Vec<Time>, String> {
+/// Для первого сида строит лучшее расписание каждого режима и рисует его диаграммой Ганта.
+fn save_example_schedules(config: &GenerationConfig) {
+    let mut base_schedule = generate_schedule(config);
+    base_schedule.random_seed = config.random_seed;
+
+    for mode in Mode::ALL {
+        let Some((schedule, strategy)) = Schedule::find_best(&base_schedule, mode.scheduler, mode.improve_rounds) else {
+            eprintln!("{}: no strategy could build the schedule, image skipped", mode.label());
+            continue;
+        };
+        let filename = mode.schedule_image_name();
+        let title = format!("{}, стратегия {strategy:?}, сид {}", mode.label(), config.random_seed);
+        match schedule.save_svg(&filename, &title) {
+            Ok(()) => println!("Schedule image saved to {filename}"),
+            Err(e) => eprintln!("Failed to save schedule image {filename}: {e}"),
+        }
+    }
+}
+
+/// Показатели расписания для каждой стратегии (в порядке `SortStrategy::all()`).
+fn run_seed(base_schedule: &Schedule, mode: Mode) -> Result<Vec<Outcome>, String> {
     SortStrategy::all()
         .iter()
         .map(|&strategy| {
             let mut schedule = base_schedule.clone();
             schedule.compute_improved(mode.scheduler, strategy, mode.improve_rounds)?;
-            Ok(schedule.total_execute_time())
+            Ok(Outcome::of(&schedule))
         })
         .collect()
 }
 
 /// Места раздаются по длительности расписания; при равенстве стратегии делят одно место
 /// (иначе выигрывала бы та, что стоит раньше в списке).
-fn accumulate(times: &[Time], stats: &mut [StrategyStats]) {
-    for (stat, &time) in stats.iter_mut().zip(times) {
-        stat.rank_sum += 1 + times
+fn accumulate(outcomes: &[Outcome], stats: &mut [StrategyStats]) {
+    for (stat, outcome) in stats.iter_mut().zip(outcomes) {
+        stat.rank_sum += 1 + outcomes
             .iter()
-            .filter(|&&other| other < time)
+            .filter(|other| other.time < outcome.time)
             .count();
-        stat.total_time += u64::from(time);
+        stat.total_time += u64::from(outcome.time);
+        stat.total_tardiness += outcome.total_tardiness;
+        stat.max_tardiness += u64::from(outcome.max_tardiness);
         stat.run_count += 1;
     }
 }
 
 fn save_leaderboard_to_file(filename: &str, label: &str, stats: &mut [StrategyStats]) -> std::io::Result<()> {
     const NAME_WIDTH: usize = 30;
-    const COL: usize = 14;
+    const COL: usize = 20;
+    const COLUMNS: usize = 4;
 
     stats.sort_by(|a, b| {
         a.rank_sum
@@ -123,13 +187,13 @@ fn save_leaderboard_to_file(filename: &str, label: &str, stats: &mut [StrategySt
     });
 
     let mut file = BufWriter::new(File::create(filename)?);
-    writeln!(file, "{label} Leaderboard {}", "-".repeat(53))?;
-    writeln!(file, "{:<10}  {:<NAME_WIDTH$}  {:<COL$}  {:<COL$}", "Placement", "Strategy", "Avg time", "Total points")?;
-    writeln!(file, "{}", "-".repeat(NAME_WIDTH + COL * 2 + 16))?;
+    writeln!(file, "{label} Leaderboard {}", "-".repeat(10 + NAME_WIDTH + COL * COLUMNS + 2 * (COLUMNS + 1) - label.len() - 13))?;
+    writeln!(file, "{:<10}  {:<NAME_WIDTH$}  {:<COL$}  {:<COL$}  {:<COL$}  {:<COL$}", "Placement", "Strategy", "Avg time", "Avg total tardiness", "Avg max tardiness", "Total points")?;
+    writeln!(file, "{}", "-".repeat(10 + NAME_WIDTH + COL * COLUMNS + 2 * (COLUMNS + 1)))?;
 
     for (place, s) in stats.iter().enumerate() {
         let medal = if place < 3 { (place + 1).to_string() } else { "-".to_string() };
-        writeln!(file, "{:<10}  {:<NAME_WIDTH$}  {:<COL$.1}  {:<COL$}", medal, format!("{:?}", s.strategy), s.avg_time(), s.rank_sum)?;
+        writeln!(file, "{:<10}  {:<NAME_WIDTH$}  {:<COL$.1}  {:<COL$.1}  {:<COL$.1}  {:<COL$}", medal, format!("{:?}", s.strategy), s.avg_time(), s.avg_total_tardiness(), s.avg_max_tardiness(), s.rank_sum)?;
     }
     file.flush()?;
 
@@ -141,6 +205,10 @@ fn save_leaderboard_to_file(filename: &str, label: &str, stats: &mut [StrategySt
 mod tests {
     use super::*;
 
+    fn outcome(time: Time, total_tardiness: u64, max_tardiness: Time) -> Outcome {
+        Outcome { time, total_tardiness, max_tardiness }
+    }
+
     #[test]
     fn equal_times_share_the_same_place() {
         let mut stats: Vec<StrategyStats> = SortStrategy::all()
@@ -149,10 +217,21 @@ mod tests {
             .map(|&s| StrategyStats::new(s))
             .collect();
 
-        accumulate(&[10, 10, 20], &mut stats);
+        accumulate(&[outcome(10, 0, 0), outcome(10, 0, 0), outcome(20, 0, 0)], &mut stats);
 
         let places: Vec<usize> = stats.iter().map(|s| s.rank_sum).collect();
         assert_eq!(places, vec![1, 1, 3]);
         assert_eq!(stats[2].total_time, 20);
+    }
+
+    #[test]
+    fn tardiness_is_averaged_over_runs() {
+        let mut stats = vec![StrategyStats::new(SortStrategy::Random)];
+
+        accumulate(&[outcome(10, 30, 12)], &mut stats);
+        accumulate(&[outcome(10, 10, 4)], &mut stats);
+
+        assert_eq!(stats[0].avg_total_tardiness(), 20.0);
+        assert_eq!(stats[0].avg_max_tardiness(), 8.0);
     }
 }
