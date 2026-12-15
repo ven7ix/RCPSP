@@ -244,7 +244,7 @@ fn find_best_is_not_worse_than_any_strategy() {
         for &strategy in SortStrategy::all() {
             let mut schedule = base.clone();
             schedule.compute(algorithm, strategy).unwrap();
-            assert!(best.total_execute_time() <= schedule.total_execute_time());
+            assert!(best.quality() <= schedule.quality());
         }
     }
 }
@@ -278,13 +278,13 @@ fn improvement_is_valid_and_never_worse() {
             for &strategy in SortStrategy::all() {
                 let mut schedule = base.clone();
                 schedule.compute(algorithm, strategy).unwrap();
-                let before = schedule.total_execute_time();
+                let before = schedule.quality();
 
                 schedule
                     .improve(algorithm, DEFAULT_IMPROVE_ROUNDS)
                     .unwrap();
                 assert_valid(&schedule, &format!("improved {algorithm:?} {strategy:?} seed {seed}"));
-                assert!(schedule.total_execute_time() <= before, "{algorithm:?} {strategy:?} seed {seed}: {} > {before}", schedule.total_execute_time());
+                assert!(schedule.quality() <= before, "{algorithm:?} {strategy:?} seed {seed}: {:?} > {before:?}", schedule.quality());
             }
         }
     }
@@ -314,4 +314,33 @@ fn zero_rounds_changes_nothing() {
         .map(|op| op.scheduled_span)
         .collect();
     assert_eq!(before, after);
+}
+
+#[test]
+fn improvement_never_increases_batch_tardiness() {
+    let mut zero_stays_zero = 0;
+    let mut tardiness_decreased = 0;
+    for seed in 0..40 {
+        for factor in [0.6, 1.2, 3.0] {
+            let mut config = test_config(seed);
+            config.batch_due_time_factor = factor;
+            let base = generate_schedule(&config);
+            for algorithm in schedulers::ALL {
+                for &strategy in SortStrategy::all() {
+                    let mut schedule = base.clone();
+                    schedule.compute(algorithm, strategy).unwrap();
+                    let before = schedule.quality();
+
+                    schedule.improve(algorithm, DEFAULT_IMPROVE_ROUNDS).unwrap();
+                    let after = schedule.quality();
+                    assert!(after.0 <= before.0, "{algorithm:?} {strategy:?} seed {seed} factor {factor}: tardiness {} > {}", after.0, before.0);
+                    assert!(after <= before, "{algorithm:?} {strategy:?} seed {seed} factor {factor}: quality got worse");
+                    zero_stays_zero += usize::from(before.0 == 0);
+                    tardiness_decreased += usize::from(after.0 < before.0);
+                }
+            }
+        }
+    }
+    assert!(zero_stays_zero > 0, "the test must contain schedules without tardiness");
+    assert!(tardiness_decreased > 0, "the test must contain schedules whose tardiness improves");
 }
