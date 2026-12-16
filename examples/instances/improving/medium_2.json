@@ -1,0 +1,268 @@
+{
+  "resource_groups": [
+    2,
+    3
+  ],
+  "batches": [
+    {
+      "start_time": 0,
+      "due_time": 34,
+      "priority": 0
+    }
+  ],
+  "operations": [
+    {
+      "duration": 5,
+      "batch": 0,
+      "group": 1
+    },
+    {
+      "duration": 8,
+      "batch": 0,
+      "group": 0
+    },
+    {
+      "duration": 4,
+      "batch": 0,
+      "group": 1
+    },
+    {
+      "duration": 3,
+      "batch": 0,
+      "group": 0
+    },
+    {
+      "duration": 8,
+      "batch": 0,
+      "group": 1
+    },
+    {
+      "duration": 2,
+      "batch": 0,
+      "group": 1
+    },
+    {
+      "duration": 7,
+      "batch": 0,
+      "group": 1
+    },
+    {
+      "duration": 7,
+      "batch": 0,
+      "group": 1
+    },
+    {
+      "duration": 1,
+      "batch": 0,
+      "group": 1
+    },
+    {
+      "duration": 5,
+      "batch": 0,
+      "group": 1
+    },
+    {
+      "duration": 7,
+      "batch": 0,
+      "group": 1
+    },
+    {
+      "duration": 5,
+      "batch": 0,
+      "group": 0
+    },
+    {
+      "duration": 6,
+      "batch": 0,
+      "group": 0
+    },
+    {
+      "duration": 7,
+      "batch": 0,
+      "group": 0
+    },
+    {
+      "duration": 7,
+      "batch": 0,
+      "group": 1
+    },
+    {
+      "duration": 6,
+      "batch": 0,
+      "group": 0
+    },
+    {
+      "duration": 4,
+      "batch": 0,
+      "group": 1
+    },
+    {
+      "duration": 1,
+      "batch": 0,
+      "group": 0
+    },
+    {
+      "duration": 9,
+      "batch": 0,
+      "group": 1
+    },
+    {
+      "duration": 8,
+      "batch": 0,
+      "group": 1
+    },
+    {
+      "duration": 5,
+      "batch": 0,
+      "group": 0
+    },
+    {
+      "duration": 3,
+      "batch": 0,
+      "group": 1
+    },
+    {
+      "duration": 7,
+      "batch": 0,
+      "group": 1
+    },
+    {
+      "duration": 8,
+      "batch": 0,
+      "group": 1
+    },
+    {
+      "duration": 5,
+      "batch": 0,
+      "group": 0
+    },
+    {
+      "duration": 6,
+      "batch": 0,
+      "group": 0
+    },
+    {
+      "duration": 1,
+      "batch": 0,
+      "group": 0
+    },
+    {
+      "duration": 8,
+      "batch": 0,
+      "group": 1
+    },
+    {
+      "duration": 8,
+      "batch": 0,
+      "group": 0
+    },
+    {
+      "duration": 6,
+      "batch": 0,
+      "group": 0
+    }
+  ],
+  "precedences": [
+    [
+      0,
+      22
+    ],
+    [
+      0,
+      29
+    ],
+    [
+      1,
+      17
+    ],
+    [
+      1,
+      23
+    ],
+    [
+      2,
+      5
+    ],
+    [
+      2,
+      24
+    ],
+    [
+      3,
+      9
+    ],
+    [
+      5,
+      11
+    ],
+    [
+      6,
+      19
+    ],
+    [
+      8,
+      17
+    ],
+    [
+      9,
+      15
+    ],
+    [
+      10,
+      14
+    ],
+    [
+      12,
+      18
+    ],
+    [
+      12,
+      21
+    ],
+    [
+      12,
+      24
+    ],
+    [
+      13,
+      26
+    ],
+    [
+      14,
+      24
+    ],
+    [
+      15,
+      27
+    ],
+    [
+      16,
+      29
+    ],
+    [
+      17,
+      25
+    ],
+    [
+      18,
+      20
+    ],
+    [
+      18,
+      23
+    ],
+    [
+      22,
+      24
+    ],
+    [
+      22,
+      26
+    ],
+    [
+      27,
+      28
+    ]
+  ],
+  "random_seed": 0
+}

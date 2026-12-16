@@ -122,9 +122,9 @@ impl Schedule {
             .unwrap_or(0)
     }
 
-    /// Суммарное опоздание партий: у каждой партии берётся окончание её последней операции,
-    /// и считается, на сколько оно позже `due_time` (0, если партия успела).
-    pub fn total_tardiness(&self) -> u64 {
+    /// Опоздание каждой партии (в порядке номеров партий): на сколько окончание её последней
+    /// операции позже `due_time` (0, если партия успела или у неё нет операций).
+    pub fn batch_tardiness(&self) -> Vec<Time> {
         let mut batch_end: Vec<Time> = vec![0; self.batches.len()];
         for op in &self.operations {
             if let Some(span) = op.scheduled_span {
@@ -135,8 +135,24 @@ impl Schedule {
         batch_end
             .iter()
             .zip(&self.batches)
-            .map(|(&end, batch)| u64::from(end.saturating_sub(batch.due_time)))
+            .map(|(&end, batch)| end.saturating_sub(batch.due_time))
+            .collect()
+    }
+
+    /// Суммарное опоздание партий (см. `batch_tardiness`).
+    pub fn total_tardiness(&self) -> u64 {
+        self.batch_tardiness()
+            .iter()
+            .map(|&t| u64::from(t))
             .sum()
+    }
+
+    /// Наибольшее опоздание среди партий (см. `batch_tardiness`).
+    pub fn max_tardiness(&self) -> Time {
+        self.batch_tardiness()
+            .into_iter()
+            .max()
+            .unwrap_or(0)
     }
 
     /// Качество расписания, меньше — лучше: сначала суммарное опоздание партий, затем длительность.
@@ -157,6 +173,7 @@ impl Schedule {
 
         println!("total execute time: {}", self.total_execute_time());
         println!("total batch tardiness: {}", self.total_tardiness());
+        println!("max batch tardiness: {}", self.max_tardiness());
     }
 
     pub fn save_to_file(&self, filename: &str, strategy_name: &str) -> std::io::Result<()> {
@@ -164,6 +181,7 @@ impl Schedule {
         writeln!(file, "Schedule generated with strategy: {strategy_name}")?;
         writeln!(file, "Total execute time: {}", self.total_execute_time())?;
         writeln!(file, "Total batch tardiness: {}", self.total_tardiness())?;
+        writeln!(file, "Max batch tardiness: {}", self.max_tardiness())?;
         writeln!(file, "Operations:")?;
 
         for op in &self.operations {
