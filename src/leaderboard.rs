@@ -162,6 +162,13 @@ fn save_example_schedules(base_schedule: &Schedule, label: &str, config: &Improv
     let mut rows = Vec::new();
 
     for scheduler in schedulers::ALL {
+        // Картинки каждого алгоритма лежат в своей папке: schedules/serial, schedules/parallel.
+        let scheduler_folder = scheduler.name().to_lowercase();
+        let scheduler_dir = dir.join(&scheduler_folder);
+        if let Err(e) = std::fs::create_dir_all(&scheduler_dir) {
+            eprintln!("Failed to create {}: {e}", scheduler_dir.display());
+            continue;
+        }
         for &strategy in SortStrategy::all() {
             let mut before = base_schedule.clone();
             if let Err(e) = before.compute(scheduler, strategy) {
@@ -183,9 +190,10 @@ fn save_example_schedules(base_schedule: &Schedule, label: &str, config: &Improv
                     continue;
                 }
             };
-            let file = format!("{}_{strategy:?}.svg", scheduler.name().to_lowercase());
+            // Ссылка относительно schedules/ (для index.html), в самой папке алгоритма — только стратегия.
+            let file = format!("{scheduler_folder}/{strategy:?}.svg");
             let title = format!("{}, стратегия {strategy:?}, задача {}{suffix}; ничьи: назад {:?}, вперёд {:?}", scheduler.name(), out.task_name, config.backward, config.forward);
-            let path = dir.join(&file);
+            let path = scheduler_dir.join(format!("{strategy:?}.svg"));
             match before.save_comparison_svg(&backward, &after, &path, &title) {
                 Ok(()) => rows.push(ComparisonRow { scheduler: scheduler.name(), strategy, file, accepted, before: Outcome::of(&before), after: Outcome::of(&after) }),
                 Err(e) => eprintln!("Failed to save schedule image {}: {e}", path.display()),
@@ -200,7 +208,7 @@ fn save_example_schedules(base_schedule: &Schedule, label: &str, config: &Improv
     }
 }
 
-/// Папка внутри `solution`, где лежат картинки «до / после».
+/// Папка внутри `solution`, где лежат картинки «до / после»: `serial/`, `parallel/` и `index.html`.
 const SCHEDULES_DIR: &str = "schedules";
 
 /// Строка сводки: одна пара «алгоритм + стратегия» до и после улучшения.
@@ -303,11 +311,16 @@ mod tests {
         save_example_schedules(&schedule, "", &ImproveConfig::default(), &out);
 
         let dir = out.solution_dir.join(SCHEDULES_DIR);
-        let svgs = std::fs::read_dir(&dir).unwrap().filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "svg")).count();
-        assert_eq!(svgs, schedulers::ALL.len() * SortStrategy::all().len());
-        let svg = std::fs::read_to_string(dir.join("serial_ShortestDurationFirst.svg")).unwrap();
+        for scheduler in schedulers::ALL {
+            let folder = dir.join(scheduler.name().to_lowercase());
+            let svgs = std::fs::read_dir(&folder).unwrap().filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "svg")).count();
+            assert_eq!(svgs, SortStrategy::all().len(), "{}", folder.display());
+        }
+        let loose = std::fs::read_dir(&dir).unwrap().filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "svg")).count();
+        assert_eq!(loose, 0, "svg files must live in the per-scheduler folders");
+        let svg = std::fs::read_to_string(dir.join("serial/ShortestDurationFirst.svg")).unwrap();
         assert!(svg.contains("До улучшения: длительность 32") && svg.contains("После улучшения"));
-        assert!(std::fs::read_to_string(dir.join("index.html")).unwrap().contains("serial_ShortestDurationFirst.svg"));
+        assert!(std::fs::read_to_string(dir.join("index.html")).unwrap().contains("serial/ShortestDurationFirst.svg"));
         std::fs::remove_dir_all(&base).ok();
     }
 
