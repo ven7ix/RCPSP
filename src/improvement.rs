@@ -56,17 +56,7 @@ impl Schedule {
         };
         let horizon = i64::from(self.total_execute_time());
 
-        // В зеркальной задаче раньше планируется то, что в исходном времени должно стоять позже,
-        // поэтому «срочность» меняет знак.
-        let backward_urgency = self.tiebreak_values(config.backward)?;
-        let backward_keys: Vec<PriorityKey> = self
-            .operations
-            .iter()
-            .zip(&backward_urgency)
-            .map(|(op, &urgency)| (-i64::from(span(op).end), -urgency))
-            .collect();
-        let mut mirror = self.mirrored();
-        mirror.run(scheduler, &backward_keys)?;
+        let mirror = self.backward_pass(scheduler, config.backward)?;
 
         let forward_urgency = self.tiebreak_values(config.forward)?;
         let forward_keys: Vec<PriorityKey> = mirror
@@ -84,15 +74,21 @@ impl Schedule {
     }
 
     /// Первая половина прохода: расписание зеркальной задачи (в обратном времени).
-    fn backward_pass(&self, scheduler: &dyn Scheduler) -> Result<Schedule, String> {
+    /// Ничьи по окончанию решает `tiebreak`. Её использует и `justified`, и картинки, поэтому
+    /// они всегда показывают то же, что делает `improve_with`.
+    fn backward_pass(&self, scheduler: &dyn Scheduler, tiebreak: Tiebreak) -> Result<Schedule, String> {
         let span = |op: &Operation| {
             op.scheduled_span
                 .expect("backward pass is called on a computed schedule")
         };
+        // В зеркальной задаче раньше планируется то, что в исходном времени должно стоять позже,
+        // поэтому «срочность» меняет знак.
+        let urgency = self.tiebreak_values(tiebreak)?;
         let backward_keys: Vec<PriorityKey> = self
             .operations
             .iter()
-            .map(|op| (-i64::from(span(op).end), -i64::from(span(op).start)))
+            .zip(&urgency)
+            .map(|(op, &urgency)| (-i64::from(span(op).end), -urgency))
             .collect();
         let mut mirror = self.mirrored();
         mirror.run(scheduler, &backward_keys)?;
@@ -105,10 +101,16 @@ impl Schedule {
     /// Если обратное расписание вышло длиннее исходного (бывает у Parallel), шкала берётся по
     /// нему, чтобы времена не ушли в минус.
     pub fn right_justified(&self, scheduler: &dyn Scheduler) -> Result<Schedule, String> {
+        self.right_justified_with(scheduler, &ImproveConfig::default())
+    }
+
+    /// То же, что `right_justified`, но с теми же настройками, что и в `improve_with`
+    /// (используется `config.backward`).
+    pub fn right_justified_with(&self, scheduler: &dyn Scheduler, config: &ImproveConfig) -> Result<Schedule, String> {
         if self.operations.iter().any(|op| !op.is_scheduled()) {
             return Err("schedule must be computed before justifying it".to_string());
         }
-        let mirror = self.backward_pass(scheduler)?;
+        let mirror = self.backward_pass(scheduler, config.backward)?;
         let horizon = self.total_execute_time().max(mirror.total_execute_time());
         let mut result = self.clone();
         for (op, mirrored_op) in result.operations.iter_mut().zip(&mirror.operations) {

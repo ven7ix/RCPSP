@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
+use crate::improvement::ImproveConfig;
 use crate::output::RunOutput;
 use crate::priority::SortStrategy;
 use crate::schedule::Schedule;
@@ -145,13 +146,13 @@ fn run_on_schedules(schedules: impl Iterator<Item = (u64, Schedule)>, total: usi
         }
     }
 
-    save_example_schedules(example, example_label, out);
+    save_example_schedules(example, example_label, &ImproveConfig::default(), out);
     save_problem_files(example, out, example_label);
 }
 
 /// Для каждого алгоритма и каждой стратегии строит расписание, улучшает его и сохраняет картинку
 /// «до / после» на общей шкале времени. Заодно пишет `index.html` со ссылками и сводкой.
-fn save_example_schedules(base_schedule: &Schedule, label: &str, out: &RunOutput) {
+fn save_example_schedules(base_schedule: &Schedule, label: &str, config: &ImproveConfig, out: &RunOutput) {
     let dir = out.solution_dir.join(SCHEDULES_DIR);
     if let Err(e) = std::fs::create_dir_all(&dir) {
         eprintln!("Failed to create {}: {e}", dir.display());
@@ -168,14 +169,14 @@ fn save_example_schedules(base_schedule: &Schedule, label: &str, out: &RunOutput
                 continue;
             }
             let mut after = before.clone();
-            let accepted = match after.improve(scheduler, DEFAULT_IMPROVE_ROUNDS) {
+            let accepted = match after.improve_with(scheduler, config) {
                 Ok(accepted) => accepted,
                 Err(e) => {
                     eprintln!("{} with strategy {strategy:?}: improve failed: {e}", scheduler.name());
                     continue;
                 }
             };
-            let backward = match before.right_justified(scheduler) {
+            let backward = match before.right_justified_with(scheduler, config) {
                 Ok(backward) => backward,
                 Err(e) => {
                     eprintln!("{} with strategy {strategy:?}: backward pass failed: {e}", scheduler.name());
@@ -183,7 +184,7 @@ fn save_example_schedules(base_schedule: &Schedule, label: &str, out: &RunOutput
                 }
             };
             let file = format!("{}_{strategy:?}.svg", scheduler.name().to_lowercase());
-            let title = format!("{}, стратегия {strategy:?}, задача {}{suffix}", scheduler.name(), out.task_name);
+            let title = format!("{}, стратегия {strategy:?}, задача {}{suffix}; ничьи: назад {:?}, вперёд {:?}", scheduler.name(), out.task_name, config.backward, config.forward);
             let path = dir.join(&file);
             match before.save_comparison_svg(&backward, &after, &path, &title) {
                 Ok(()) => rows.push(ComparisonRow { scheduler: scheduler.name(), strategy, file, accepted, before: Outcome::of(&before), after: Outcome::of(&after) }),
@@ -299,7 +300,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("rcpsp_cmp_{}", std::process::id()));
         let out = RunOutput::new(&base, "cmp", String::new(), false).unwrap();
 
-        save_example_schedules(&schedule, "", &out);
+        save_example_schedules(&schedule, "", &ImproveConfig::default(), &out);
 
         let dir = out.solution_dir.join(SCHEDULES_DIR);
         let svgs = std::fs::read_dir(&dir).unwrap().filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "svg")).count();
