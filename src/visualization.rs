@@ -19,19 +19,19 @@ const LEGEND_ROW: f64 = 20.0;
 const DIGIT_WIDTH: f64 = 6.5;
 const LABEL_MARGIN: f64 = 4.0;
 
-fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
 }
 
 /// Цвет партии: оттенки равномерно распределены по кругу.
-fn batch_color(batch: usize, batch_count: usize) -> String {
+pub(crate) fn batch_color(batch: usize, batch_count: usize) -> String {
     let hue = 360 * batch / batch_count.max(1);
     format!("hsl({hue}, 60%, 72%)")
 }
 
-fn batch_line_color(batch: usize, batch_count: usize) -> String {
+pub(crate) fn batch_line_color(batch: usize, batch_count: usize) -> String {
     let hue = 360 * batch / batch_count.max(1);
     format!("hsl({hue}, 70%, 38%)")
 }
@@ -52,8 +52,8 @@ fn tick_step(horizon: Time) -> Time {
 impl Schedule {
     /// Рисует расписание и сохраняет его в SVG-файл. `title` попадает в заголовок картинки.
     /// Расписание должно быть построено: непоставленные операции не рисуются.
-    pub fn save_svg(&self, filename: &str, title: &str) -> std::io::Result<()> {
-        std::fs::write(filename, self.render_svg(title))
+    pub fn save_svg(&self, path: impl AsRef<std::path::Path>, title: &str) -> std::io::Result<()> {
+        std::fs::write(path, self.render_svg(title))
     }
 
     fn render_svg(&self, title: &str) -> String {

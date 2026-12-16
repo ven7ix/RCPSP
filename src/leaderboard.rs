@@ -2,12 +2,15 @@
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
+use std::path::Path;
 
+use crate::output::RunOutput;
 use crate::priority::SortStrategy;
 use crate::schedule::Schedule;
 use crate::schedule_generator::{GenerationConfig, generate_schedule};
 use crate::schedulers::{ParallelScheduler, Scheduler, SerialScheduler};
 use crate::solver::DEFAULT_IMPROVE_ROUNDS;
+use crate::task_view::save_problem_files;
 use crate::time::Time;
 
 /// Что именно сравнивается в лидерборде: алгоритм с улучшением или без.
@@ -89,7 +92,8 @@ impl StrategyStats {
     }
 }
 
-pub fn run_leaderboard(config: &GenerationConfig) {
+/// Лидерборд на случайных задачах, сгенерированных по `config` для каждого сида.
+pub fn run_leaderboard(config: &GenerationConfig, out: &RunOutput) {
     let seeds = config.random_seed..config.random_seed + config.seed_count;
     let schedules = seeds.map(|seed| {
         let mut seeded_config = config.clone();
@@ -101,18 +105,19 @@ pub fn run_leaderboard(config: &GenerationConfig) {
 
     let mut example = generate_schedule(config);
     example.random_seed = config.random_seed;
-    run_on_schedules(schedules, config.seed_count as usize, &example, &format!("сид {}", config.random_seed));
+    let example_label = format!("первая задача серии, сид {}", config.random_seed);
+    run_on_schedules(schedules, config.seed_count as usize, &example, &example_label, out);
 }
 
 /// Лидерборд на одной заданной задаче (например, загруженной из JSON): одно расписание на стратегию.
-pub fn run_leaderboard_for_instance(schedule: &Schedule) {
+pub fn run_leaderboard_for_instance(schedule: &Schedule, out: &RunOutput) {
     let seed = schedule.random_seed;
-    run_on_schedules(std::iter::once((seed, schedule.clone())), 1, schedule, "задача из файла");
+    run_on_schedules(std::iter::once((seed, schedule.clone())), 1, schedule, "", out);
 }
 
 /// Общая часть: прогоняет все режимы и стратегии на каждой задаче, сохраняет лидерборды
-/// и диаграммы лучших расписаний для `example`.
-fn run_on_schedules(schedules: impl Iterator<Item = (u64, Schedule)>, total: usize, example: &Schedule, example_label: &str) {
+/// и диаграммы лучших расписаний для `example` в `out.solution_dir`, а условие `example` — в `out.problem_dir`.
+fn run_on_schedules(schedules: impl Iterator<Item = (u64, Schedule)>, total: usize, example: &Schedule, example_label: &str, out: &RunOutput) {
     // Статистика по каждому режиму; порядок совпадает с `Mode::ALL`.
     let mut stats: Vec<Vec<StrategyStats>> = Mode::ALL
         .iter()
@@ -137,27 +142,29 @@ fn run_on_schedules(schedules: impl Iterator<Item = (u64, Schedule)>, total: usi
     }
 
     for (mode, mode_stats) in Mode::ALL.iter().zip(&mut stats) {
-        let filename = mode.file_name();
-        if let Err(e) = save_leaderboard_to_file(&filename, &mode.label(), mode_stats) {
-            eprintln!("Failed to save leaderboard {filename}: {e}");
+        let path = out.solution_dir.join(mode.file_name());
+        if let Err(e) = save_leaderboard_to_file(&path, &mode.label(), &out.description, mode_stats) {
+            eprintln!("Failed to save leaderboard {}: {e}", path.display());
         }
     }
 
-    save_example_schedules(example, example_label);
+    save_example_schedules(example, example_label, out);
+    save_problem_files(example, out, example_label);
 }
 
 /// Строит лучшее расписание каждого режима для `base_schedule` и рисует его диаграммой Ганта.
-fn save_example_schedules(base_schedule: &Schedule, label: &str) {
+fn save_example_schedules(base_schedule: &Schedule, label: &str, out: &RunOutput) {
     for mode in Mode::ALL {
         let Some((schedule, strategy)) = Schedule::find_best(base_schedule, mode.scheduler, mode.improve_rounds) else {
             eprintln!("{}: no strategy could build the schedule, image skipped", mode.label());
             continue;
         };
-        let filename = mode.schedule_image_name();
-        let title = format!("{}, стратегия {strategy:?}, {label}", mode.label());
-        match schedule.save_svg(&filename, &title) {
-            Ok(()) => println!("Schedule image saved to {filename}"),
-            Err(e) => eprintln!("Failed to save schedule image {filename}: {e}"),
+        let path = out.solution_dir.join(mode.schedule_image_name());
+        let suffix = if label.is_empty() { String::new() } else { format!(", {label}") };
+        let title = format!("{}, стратегия {strategy:?}, задача {}{suffix}", mode.label(), out.task_name);
+        match schedule.save_svg(&path, &title) {
+            Ok(()) => println!("Schedule image saved to {}", path.display()),
+            Err(e) => eprintln!("Failed to save schedule image {}: {e}", path.display()),
         }
     }
 }
@@ -189,7 +196,7 @@ fn accumulate(outcomes: &[Outcome], stats: &mut [StrategyStats]) {
     }
 }
 
-fn save_leaderboard_to_file(filename: &str, label: &str, stats: &mut [StrategyStats]) -> std::io::Result<()> {
+fn save_leaderboard_to_file(path: &Path, label: &str, task_description: &str, stats: &mut [StrategyStats]) -> std::io::Result<()> {
     const NAME_WIDTH: usize = 30;
     const COL: usize = 20;
     const COLUMNS: usize = 4;
@@ -200,8 +207,9 @@ fn save_leaderboard_to_file(filename: &str, label: &str, stats: &mut [StrategySt
             .then_with(|| a.avg_time().total_cmp(&b.avg_time()))
     });
 
-    let mut file = BufWriter::new(File::create(filename)?);
+    let mut file = BufWriter::new(File::create(path)?);
     writeln!(file, "{label} Leaderboard {}", "-".repeat(10 + NAME_WIDTH + COL * COLUMNS + 2 * (COLUMNS + 1) - label.len() - 13))?;
+    writeln!(file, "Task: {task_description}")?;
     writeln!(file, "{:<10}  {:<NAME_WIDTH$}  {:<COL$}  {:<COL$}  {:<COL$}  {:<COL$}", "Placement", "Strategy", "Avg time", "Avg total tardiness", "Avg max tardiness", "Total points")?;
     writeln!(file, "{}", "-".repeat(10 + NAME_WIDTH + COL * COLUMNS + 2 * (COLUMNS + 1)))?;
 
@@ -211,7 +219,7 @@ fn save_leaderboard_to_file(filename: &str, label: &str, stats: &mut [StrategySt
     }
     file.flush()?;
 
-    println!("Leaderboard saved to {filename}");
+    println!("Leaderboard saved to {}", path.display());
     Ok(())
 }
 
