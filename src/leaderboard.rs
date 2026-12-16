@@ -175,10 +175,17 @@ fn save_example_schedules(base_schedule: &Schedule, label: &str, out: &RunOutput
                     continue;
                 }
             };
+            let backward = match before.right_justified(scheduler) {
+                Ok(backward) => backward,
+                Err(e) => {
+                    eprintln!("{} with strategy {strategy:?}: backward pass failed: {e}", scheduler.name());
+                    continue;
+                }
+            };
             let file = format!("{}_{strategy:?}.svg", scheduler.name().to_lowercase());
             let title = format!("{}, стратегия {strategy:?}, задача {}{suffix}", scheduler.name(), out.task_name);
             let path = dir.join(&file);
-            match before.save_comparison_svg(&after, &path, &title) {
+            match before.save_comparison_svg(&backward, &after, &path, &title) {
                 Ok(()) => rows.push(ComparisonRow { scheduler: scheduler.name(), strategy, file, accepted, before: Outcome::of(&before), after: Outcome::of(&after) }),
                 Err(e) => eprintln!("Failed to save schedule image {}: {e}", path.display()),
             }
@@ -213,7 +220,7 @@ fn render_comparison_index(task_name: &str, rows: &[ComparisonRow]) -> String {
     let mut html = String::new();
     let _ = writeln!(html, "<!DOCTYPE html>\n<html lang=\"ru\"><head><meta charset=\"utf-8\"><title>{0}: до / после</title>", crate::visualization::escape(task_name));
     html.push_str("<style>body{font-family:sans-serif;margin:24px}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 10px;text-align:right}td:nth-child(-n+2),th:nth-child(-n+2){text-align:left}tr.same td{color:#888}</style></head><body>\n");
-    let _ = writeln!(html, "<h2>Задача {}: расписание до и после улучшения</h2>", crate::visualization::escape(task_name));
+    let _ = writeln!(html, "<h2>Задача {}: расписание до, после обратного прохода и после улучшения</h2>", crate::visualization::escape(task_name));
     html.push_str("<p>Строки отсортированы по результату после улучшения (суммарное опоздание, затем длительность). Серые строки — улучшение ничего не изменило.</p>\n");
     html.push_str("<table><tr><th>Алгоритм</th><th>Стратегия</th><th>Длительность до</th><th>после</th><th>Опоздание до</th><th>после</th><th>Принято проходов</th><th>Картинка</th></tr>\n");
     for r in sorted {

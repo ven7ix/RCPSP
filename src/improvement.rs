@@ -35,13 +35,7 @@ impl Schedule {
         };
         let horizon = i64::from(self.total_execute_time());
 
-        let backward_keys: Vec<PriorityKey> = self
-            .operations
-            .iter()
-            .map(|op| (-i64::from(span(op).end), -i64::from(span(op).start)))
-            .collect();
-        let mut mirror = self.mirrored();
-        mirror.run(scheduler, &backward_keys)?;
+        let mirror = self.backward_pass(scheduler)?;
 
         let forward_keys: Vec<PriorityKey> = self
             .operations
@@ -60,6 +54,42 @@ impl Schedule {
         let mut candidate = self.clone();
         candidate.run(scheduler, &forward_keys)?;
         Ok(candidate)
+    }
+
+    /// Первая половина прохода: расписание зеркальной задачи (в обратном времени).
+    fn backward_pass(&self, scheduler: &dyn Scheduler) -> Result<Schedule, String> {
+        let span = |op: &Operation| {
+            op.scheduled_span
+                .expect("backward pass is called on a computed schedule")
+        };
+        let backward_keys: Vec<PriorityKey> = self
+            .operations
+            .iter()
+            .map(|op| (-i64::from(span(op).end), -i64::from(span(op).start)))
+            .collect();
+        let mut mirror = self.mirrored();
+        mirror.run(scheduler, &backward_keys)?;
+        Ok(mirror)
+    }
+
+    /// Результат обратного прохода, перенесённый обратно во время исходной задачи: то же
+    /// расписание, но все операции сдвинуты как можно позже. Нужен для наглядности (картинки);
+    /// времена готовности партий в нём не учитываются (в зеркальной задаче они сброшены в 0).
+    /// Если обратное расписание вышло длиннее исходного (бывает у Parallel), шкала берётся по
+    /// нему, чтобы времена не ушли в минус.
+    pub fn right_justified(&self, scheduler: &dyn Scheduler) -> Result<Schedule, String> {
+        if self.operations.iter().any(|op| !op.is_scheduled()) {
+            return Err("schedule must be computed before justifying it".to_string());
+        }
+        let mirror = self.backward_pass(scheduler)?;
+        let horizon = self.total_execute_time().max(mirror.total_execute_time());
+        let mut result = self.clone();
+        for (op, mirrored_op) in result.operations.iter_mut().zip(&mirror.operations) {
+            let m = mirrored_op.scheduled_span.expect("mirror is fully scheduled");
+            op.scheduled_span = Some(crate::time::Span { start: horizon - m.end, end: horizon - m.start });
+            op.assigned_resource_id = mirrored_op.assigned_resource_id;
+        }
+        Ok(result)
     }
 
     /// Улучшает уже построенное расписание повторными двусторонними проходами, пока качество

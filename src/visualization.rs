@@ -67,18 +67,18 @@ impl Schedule {
         std::fs::write(path, self.render_svg(title))
     }
 
-    /// Рисует два расписания одной задачи друг под другом на общей шкале времени:
-    /// `self` — исходное, `improved` — после улучшения. Так длительности и положение операций
-    /// сравниваются на глаз.
-    pub fn save_comparison_svg(&self, improved: &Schedule, path: impl AsRef<std::path::Path>, title: &str) -> std::io::Result<()> {
-        std::fs::write(path, self.render_comparison_svg(improved, title))
+    /// Рисует три расписания одной задачи друг под другом на общей шкале времени:
+    /// `self` — исходное, `backward` — результат обратного прохода (всё сдвинуто как можно
+    /// позже), `improved` — итог улучшения. Так видно, как работает алгоритм.
+    pub fn save_comparison_svg(&self, backward: &Schedule, improved: &Schedule, path: impl AsRef<std::path::Path>, title: &str) -> std::io::Result<()> {
+        std::fs::write(path, self.render_comparison_svg(backward, improved, title))
     }
 
     fn render_svg(&self, title: &str) -> String {
         render_panels(title, &[Panel { heading: None, schedule: self }], &[])
     }
 
-    fn render_comparison_svg(&self, improved: &Schedule, title: &str) -> String {
+    fn render_comparison_svg(&self, backward: &Schedule, improved: &Schedule, title: &str) -> String {
         let change = |before: f64, after: f64| format!("{before} → {after}");
         let (before_time, after_time) = (self.total_execute_time(), improved.total_execute_time());
         let note = format!(
@@ -88,7 +88,12 @@ impl Schedule {
             change(self.total_tardiness() as f64, improved.total_tardiness() as f64),
             change(f64::from(self.max_tardiness()), f64::from(improved.max_tardiness())),
         );
-        render_panels(title, &[Panel { heading: Some("До улучшения"), schedule: self }, Panel { heading: Some("После улучшения"), schedule: improved }], &[note])
+        let panels = [
+            Panel { heading: Some("До улучшения"), schedule: self },
+            Panel { heading: Some("Обратное расписание (1-й проход: всё сдвинуто как можно позже)"), schedule: backward },
+            Panel { heading: Some("После улучшения"), schedule: improved },
+        ];
+        render_panels(title, &panels, &[note])
     }
 }
 
@@ -252,15 +257,17 @@ mod tests {
         before.compute(&SerialScheduler, SortStrategy::ShortestDurationFirst).unwrap();
         let mut after = before.clone();
         assert!(after.improve(&SerialScheduler, 10).unwrap() > 0);
+        let backward = before.right_justified(&SerialScheduler).unwrap();
 
-        let svg = before.render_comparison_svg(&after, "сравнение");
+        let svg = before.render_comparison_svg(&backward, &after, "сравнение");
 
         assert!(svg.contains("До улучшения: длительность 12") && svg.contains("После улучшения: длительность 8"));
         assert!(svg.contains("длительность 12 → 8 (-4)"));
-        assert_eq!(svg.matches("<title>операция 0:").count(), 2, "every operation is drawn in both panels");
+        assert_eq!(svg.matches("<title>операция 0:").count(), 3, "every operation is drawn in all three panels");
+        assert!(svg.contains("Обратное расписание"));
         assert!(svg.contains("опоздание 4 → 0"), "legend shows tardiness before → after");
         // Шкала общая: подписи времени идут до 12 в обеих диаграммах.
-        assert_eq!(svg.matches(">12</text>").count(), 2);
+        assert_eq!(svg.matches(">12</text>").count(), 3);
     }
 
     #[test]
