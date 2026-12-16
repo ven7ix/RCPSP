@@ -1,0 +1,11 @@
+{
+  "resource_groups": [2],
+  "batches": [{ "start_time": 0, "due_time": 8, "priority": 0 }],
+  "operations": [
+    {"name": "A", "duration": 4, "batch": 0, "group": 0},
+    {"name": "B", "duration": 4, "batch": 0, "group": 0},
+    {"name": "C", "duration": 4, "batch": 0, "group": 0},
+    {"name": "D", "duration": 4, "batch": 0, "group": 0}
+  ],
+  "precedences": [[2, 3]]
+}

@@ -1,0 +1,107 @@
+{
+  "resource_groups": [
+    1,
+    2,
+    1
+  ],
+  "batches": [
+    {
+      "start_time": 0,
+      "due_time": 21,
+      "priority": 0
+    }
+  ],
+  "operations": [
+    {
+      "name": "A",
+      "duration": 8,
+      "batch": 0,
+      "group": 1
+    },
+    {
+      "name": "B",
+      "duration": 9,
+      "batch": 0,
+      "group": 2
+    },
+    {
+      "name": "C",
+      "duration": 5,
+      "batch": 0,
+      "group": 2
+    },
+    {
+      "name": "D",
+      "duration": 5,
+      "batch": 0,
+      "group": 2
+    },
+    {
+      "name": "E",
+      "duration": 1,
+      "batch": 0,
+      "group": 2
+    },
+    {
+      "name": "F",
+      "duration": 2,
+      "batch": 0,
+      "group": 0
+    },
+    {
+      "name": "G",
+      "duration": 6,
+      "batch": 0,
+      "group": 0
+    },
+    {
+      "name": "H",
+      "duration": 1,
+      "batch": 0,
+      "group": 0
+    },
+    {
+      "name": "I",
+      "duration": 1,
+      "batch": 0,
+      "group": 0
+    },
+    {
+      "name": "J",
+      "duration": 8,
+      "batch": 0,
+      "group": 0
+    }
+  ],
+  "precedences": [
+    [
+      1,
+      7
+    ],
+    [
+      2,
+      9
+    ],
+    [
+      3,
+      6
+    ],
+    [
+      4,
+      9
+    ],
+    [
+      5,
+      6
+    ],
+    [
+      6,
+      9
+    ],
+    [
+      8,
+      9
+    ]
+  ],
+  "random_seed": 0
+}
