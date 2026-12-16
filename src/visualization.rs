@@ -10,7 +10,6 @@ use crate::time::Time;
 
 const LEFT: f64 = 90.0;
 const RIGHT: f64 = 30.0;
-const TOP: f64 = 70.0;
 const ROW_HEIGHT: f64 = 28.0;
 const BAR_PADDING: f64 = 3.0;
 const PLOT_WIDTH: f64 = 1400.0;
@@ -49,6 +48,18 @@ fn tick_step(horizon: Time) -> Time {
     }
 }
 
+const HEADER_LINE: f64 = 18.0;
+/// Место над областью строк: заголовок диаграммы и подписи сроков.
+const PANEL_HEAD: f64 = 34.0;
+/// Место под областью строк: подписи времени.
+const PANEL_FOOT: f64 = 26.0;
+
+/// Одна диаграмма: расписание и (необязательный) заголовок над ним.
+struct Panel<'a> {
+    heading: Option<&'a str>,
+    schedule: &'a Schedule,
+}
+
 impl Schedule {
     /// Рисует расписание и сохраняет его в SVG-файл. `title` попадает в заголовок картинки.
     /// Расписание должно быть построено: непоставленные операции не рисуются.
@@ -56,93 +67,151 @@ impl Schedule {
         std::fs::write(path, self.render_svg(title))
     }
 
+    /// Рисует два расписания одной задачи друг под другом на общей шкале времени:
+    /// `self` — исходное, `improved` — после улучшения. Так длительности и положение операций
+    /// сравниваются на глаз.
+    pub fn save_comparison_svg(&self, improved: &Schedule, path: impl AsRef<std::path::Path>, title: &str) -> std::io::Result<()> {
+        std::fs::write(path, self.render_comparison_svg(improved, title))
+    }
+
     fn render_svg(&self, title: &str) -> String {
-        let batch_count = self.batches.len();
-        let tardiness = self.batch_tardiness();
-        let makespan = self.total_execute_time();
-        let horizon = self
-            .batches
-            .iter()
-            .map(|b| b.due_time)
-            .fold(makespan, Time::max)
-            .max(1);
-        let scale = PLOT_WIDTH / f64::from(horizon);
-        let x = |time: Time| LEFT + f64::from(time) * scale;
+        render_panels(title, &[Panel { heading: None, schedule: self }], &[])
+    }
 
-        // Строки: (группа, ресурс) в порядке номеров.
-        let rows: Vec<(usize, usize)> = self
-            .resource_groups
-            .iter()
-            .flat_map(|group| (0..group.resources.len()).map(move |resource| (group.id, resource)))
-            .collect();
-        let row_index = |group: usize, resource: usize| rows.iter().position(|&r| r == (group, resource));
+    fn render_comparison_svg(&self, improved: &Schedule, title: &str) -> String {
+        let change = |before: f64, after: f64| format!("{before} → {after}");
+        let (before_time, after_time) = (self.total_execute_time(), improved.total_execute_time());
+        let note = format!(
+            "Изменение: длительность {} ({:+}), суммарное опоздание {}, максимальное опоздание {}",
+            change(f64::from(before_time), f64::from(after_time)),
+            i64::from(after_time) - i64::from(before_time),
+            change(self.total_tardiness() as f64, improved.total_tardiness() as f64),
+            change(f64::from(self.max_tardiness()), f64::from(improved.max_tardiness())),
+        );
+        render_panels(title, &[Panel { heading: Some("До улучшения"), schedule: self }, Panel { heading: Some("После улучшения"), schedule: improved }], &[note])
+    }
+}
 
-        let plot_height = rows.len() as f64 * ROW_HEIGHT;
-        let legend_top = TOP + plot_height + 50.0;
-        let height = legend_top + (batch_count as f64 + 1.0) * LEGEND_ROW + 10.0;
-        let width = LEFT + PLOT_WIDTH + RIGHT;
+/// Рисует одну или несколько диаграмм одной задачи на общей шкале времени.
+/// Группы ресурсов, партии и легенда берутся из первого расписания.
+fn render_panels(title: &str, panels: &[Panel], notes: &[String]) -> String {
+    let first = panels[0].schedule;
+    let batch_count = first.batches.len();
+    let horizon = panels
+        .iter()
+        .flat_map(|panel| {
+            let due = panel.schedule.batches.iter().map(|b| b.due_time).max().unwrap_or(0);
+            [panel.schedule.total_execute_time(), due]
+        })
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    let scale = PLOT_WIDTH / f64::from(horizon);
+    let x = |time: Time| LEFT + f64::from(time) * scale;
 
-        let mut svg = String::new();
-        let _ = writeln!(svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" font-family="sans-serif" font-size="11">"#);
-        let _ = writeln!(svg, r#"<rect width="100%" height="100%" fill="white"/>"#);
-        let _ = writeln!(svg, r#"<text x="{LEFT}" y="22" font-size="15" font-weight="bold">{}</text>"#, escape(title));
-        let _ = writeln!(svg, r#"<text x="{LEFT}" y="42">длительность: {makespan}, суммарное опоздание партий: {}, максимальное: {}</text>"#, self.total_tardiness(), self.max_tardiness());
+    // Строки: (группа, ресурс) в порядке номеров.
+    let rows: Vec<(usize, usize)> = first
+        .resource_groups
+        .iter()
+        .flat_map(|group| (0..group.resources.len()).map(move |resource| (group.id, resource)))
+        .collect();
+    let plot_height = rows.len() as f64 * ROW_HEIGHT;
 
-        // Сетка и подписи времени.
-        let step = tick_step(horizon);
-        let mut tick = 0;
-        while tick <= horizon {
-            let _ = writeln!(svg, r##"<line x1="{0}" y1="{TOP}" x2="{0}" y2="{1}" stroke="#e3e3e3"/>"##, x(tick), TOP + plot_height);
-            let _ = writeln!(svg, r##"<text x="{0}" y="{1}" text-anchor="middle" fill="#555">{tick}</text>"##, x(tick), TOP + plot_height + 14.0);
-            tick += step;
+    let header_lines = (panels.len() + notes.len()) as f64;
+    let header_bottom = 34.0 + HEADER_LINE * header_lines;
+    let block = PANEL_HEAD + plot_height + PANEL_FOOT;
+    let legend_top = header_bottom + panels.len() as f64 * block + 14.0;
+    let height = legend_top + (batch_count as f64 + 1.0) * LEGEND_ROW + 10.0;
+    let width = LEFT + PLOT_WIDTH + RIGHT;
+
+    let mut svg = String::new();
+    let _ = writeln!(svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" font-family="sans-serif" font-size="11">"#);
+    let _ = writeln!(svg, r#"<rect width="100%" height="100%" fill="white"/>"#);
+    let _ = writeln!(svg, r#"<text x="{LEFT}" y="22" font-size="15" font-weight="bold">{}</text>"#, escape(title));
+
+    let mut line_y = 42.0;
+    for panel in panels {
+        let prefix = panel.heading.map_or(String::new(), |h| format!("{h}: "));
+        let _ = writeln!(svg, r#"<text x="{LEFT}" y="{line_y}">{}длительность {}, суммарное опоздание партий {}, максимальное {}</text>"#, escape(&prefix), panel.schedule.total_execute_time(), panel.schedule.total_tardiness(), panel.schedule.max_tardiness());
+        line_y += HEADER_LINE;
+    }
+    for note in notes {
+        let _ = writeln!(svg, r#"<text x="{LEFT}" y="{line_y}" font-weight="bold">{}</text>"#, escape(note));
+        line_y += HEADER_LINE;
+    }
+
+    for (index, panel) in panels.iter().enumerate() {
+        let top = header_bottom + index as f64 * block + PANEL_HEAD;
+        if let Some(heading) = panel.heading {
+            let _ = writeln!(svg, r#"<text x="{LEFT}" y="{0}" font-size="13" font-weight="bold">{1}</text>"#, top - 22.0, escape(heading));
         }
+        draw_panel(&mut svg, panel.schedule, &rows, top, horizon, &x, scale);
+    }
 
-        // Подписи и разделители строк.
-        for (index, &(group, resource)) in rows.iter().enumerate() {
-            let y = TOP + index as f64 * ROW_HEIGHT;
-            let _ = writeln!(svg, r##"<line x1="{LEFT}" y1="{y}" x2="{0}" y2="{y}" stroke="{1}"/>"##, LEFT + PLOT_WIDTH, if resource == 0 { "#999" } else { "#ddd" });
-            let _ = writeln!(svg, r##"<text x="{0}" y="{1}" text-anchor="end" fill="#333">группа {group} · {resource}</text>"##, LEFT - 8.0, y + ROW_HEIGHT / 2.0 + 4.0);
+    // Легенда: опоздание каждой партии во всех расписаниях по порядку («до → после»).
+    let tardiness: Vec<Vec<Time>> = panels.iter().map(|p| p.schedule.batch_tardiness()).collect();
+    let _ = writeln!(svg, r#"<text x="{LEFT}" y="{legend_top}" font-weight="bold">Партии (красная рамка — операция закончилась позже срока партии)</text>"#);
+    for batch in &first.batches {
+        let y = legend_top + (batch.id as f64 + 1.0) * LEGEND_ROW;
+        let late = tardiness.iter().map(|t| t[batch.id].to_string()).collect::<Vec<_>>().join(" → ");
+        let _ = writeln!(svg, r##"<rect x="{LEFT}" y="{0}" width="14" height="14" fill="{1}" stroke="#666" stroke-width="0.5"/>"##, y - 11.0, batch_color(batch.id, batch_count));
+        let _ = writeln!(svg, r#"<text x="{0}" y="{y}">партия {1}: старт {2}, срок {3}, приоритет {4}, опоздание {late}</text>"#, LEFT + 22.0, batch.id, batch.start_time, batch.due_time, batch.priority);
+    }
+
+    svg.push_str("</svg>\n");
+    svg
+}
+
+/// Сетка времени, строки ресурсов, операции и линии сроков одного расписания.
+/// `top` — верхний край области строк, `x` переводит время в координату.
+fn draw_panel(svg: &mut String, schedule: &Schedule, rows: &[(usize, usize)], top: f64, horizon: Time, x: &dyn Fn(Time) -> f64, scale: f64) {
+    let batch_count = schedule.batches.len();
+    let plot_height = rows.len() as f64 * ROW_HEIGHT;
+    let row_index = |group: usize, resource: usize| rows.iter().position(|&r| r == (group, resource));
+
+    // Сетка и подписи времени.
+    let step = tick_step(horizon);
+    let mut tick = 0;
+    while tick <= horizon {
+        let _ = writeln!(svg, r##"<line x1="{0}" y1="{top}" x2="{0}" y2="{1}" stroke="#e3e3e3"/>"##, x(tick), top + plot_height);
+        let _ = writeln!(svg, r##"<text x="{0}" y="{1}" text-anchor="middle" fill="#555">{tick}</text>"##, x(tick), top + plot_height + 14.0);
+        tick += step;
+    }
+
+    // Подписи и разделители строк.
+    for (index, &(group, resource)) in rows.iter().enumerate() {
+        let y = top + index as f64 * ROW_HEIGHT;
+        let _ = writeln!(svg, r##"<line x1="{LEFT}" y1="{y}" x2="{0}" y2="{y}" stroke="{1}"/>"##, LEFT + PLOT_WIDTH, if resource == 0 { "#999" } else { "#ddd" });
+        let _ = writeln!(svg, r##"<text x="{0}" y="{1}" text-anchor="end" fill="#333">группа {group} · {resource}</text>"##, LEFT - 8.0, y + ROW_HEIGHT / 2.0 + 4.0);
+    }
+    let _ = writeln!(svg, r##"<line x1="{LEFT}" y1="{0}" x2="{1}" y2="{0}" stroke="#999"/>"##, top + plot_height, LEFT + PLOT_WIDTH);
+
+    // Операции.
+    for op in &schedule.operations {
+        let (Some(span), Some(resource)) = (op.scheduled_span, op.assigned_resource_id) else { continue };
+        if span.duration() == 0 {
+            continue; // операция нулевой длины ресурс не занимает
         }
-        let _ = writeln!(svg, r##"<line x1="{LEFT}" y1="{0}" x2="{1}" y2="{0}" stroke="#999"/>"##, TOP + plot_height, LEFT + PLOT_WIDTH);
-
-        // Операции.
-        for op in &self.operations {
-            let (Some(span), Some(resource)) = (op.scheduled_span, op.assigned_resource_id) else { continue };
-            if span.duration() == 0 {
-                continue; // операция нулевой длины ресурс не занимает
-            }
-            let Some(row) = row_index(op.assigned_resource_group_id, resource) else { continue };
-            let batch = &self.batches[op.assigned_batch_id];
-            let late = span.end > batch.due_time;
-            let (bx, by) = (x(span.start), TOP + row as f64 * ROW_HEIGHT + BAR_PADDING);
-            let (bw, bh) = (f64::from(span.duration()) * scale, ROW_HEIGHT - 2.0 * BAR_PADDING);
-            let (stroke, stroke_width) = if late { ("#d00000", 1.6) } else { ("#666", 0.5) };
-            let _ = writeln!(svg, r#"<g><title>операция {}: [{}, {}), длительность {}, партия {}, срок {}{}</title><rect x="{bx}" y="{by}" width="{bw}" height="{bh}" fill="{}" stroke="{stroke}" stroke-width="{stroke_width}"/>"#, op.id, span.start, span.end, span.duration(), op.assigned_batch_id, batch.due_time, if late { ", опаздывает" } else { "" }, batch_color(op.assigned_batch_id, batch_count));
-            let label = op.id.to_string();
-            if bw >= label.len() as f64 * DIGIT_WIDTH + LABEL_MARGIN {
-                let _ = writeln!(svg, r##"<text x="{0}" y="{1}" text-anchor="middle" fill="#222">{2}</text>"##, bx + bw / 2.0, by + bh / 2.0 + 4.0, label);
-            }
-            let _ = writeln!(svg, "</g>");
+        let Some(row) = row_index(op.assigned_resource_group_id, resource) else { continue };
+        let batch = &schedule.batches[op.assigned_batch_id];
+        let late = span.end > batch.due_time;
+        let (bx, by) = (x(span.start), top + row as f64 * ROW_HEIGHT + BAR_PADDING);
+        let (bw, bh) = (f64::from(span.duration()) * scale, ROW_HEIGHT - 2.0 * BAR_PADDING);
+        let (stroke, stroke_width) = if late { ("#d00000", 1.6) } else { ("#666", 0.5) };
+        let _ = writeln!(svg, r#"<g><title>операция {}: [{}, {}), длительность {}, партия {}, срок {}{}</title><rect x="{bx}" y="{by}" width="{bw}" height="{bh}" fill="{}" stroke="{stroke}" stroke-width="{stroke_width}"/>"#, op.id, span.start, span.end, span.duration(), op.assigned_batch_id, batch.due_time, if late { ", опаздывает" } else { "" }, batch_color(op.assigned_batch_id, batch_count));
+        let label = op.id.to_string();
+        if bw >= label.len() as f64 * DIGIT_WIDTH + LABEL_MARGIN {
+            let _ = writeln!(svg, r##"<text x="{0}" y="{1}" text-anchor="middle" fill="#222">{2}</text>"##, bx + bw / 2.0, by + bh / 2.0 + 4.0, label);
         }
+        let _ = writeln!(svg, "</g>");
+    }
 
-        // Сроки партий.
-        for batch in &self.batches {
-            let color = batch_line_color(batch.id, batch_count);
-            let dx = x(batch.due_time);
-            let _ = writeln!(svg, r#"<line x1="{dx}" y1="{0}" x2="{dx}" y2="{1}" stroke="{color}" stroke-width="1.5" stroke-dasharray="5 3"/>"#, TOP - 8.0, TOP + plot_height);
-            let _ = writeln!(svg, r#"<text x="{dx}" y="{0}" text-anchor="middle" fill="{color}">d{1}</text>"#, TOP - 12.0, batch.id);
-        }
-
-        // Легенда.
-        let _ = writeln!(svg, r#"<text x="{LEFT}" y="{0}" font-weight="bold">Партии (красная рамка — операция закончилась позже срока партии)</text>"#, legend_top);
-        for batch in &self.batches {
-            let y = legend_top + (batch.id as f64 + 1.0) * LEGEND_ROW;
-            let _ = writeln!(svg, r##"<rect x="{LEFT}" y="{0}" width="14" height="14" fill="{1}" stroke="#666" stroke-width="0.5"/>"##, y - 11.0, batch_color(batch.id, batch_count));
-            let _ = writeln!(svg, r#"<text x="{0}" y="{y}">партия {1}: старт {2}, срок {3}, приоритет {4}, опоздание {5}</text>"#, LEFT + 22.0, batch.id, batch.start_time, batch.due_time, batch.priority, tardiness[batch.id]);
-        }
-
-        svg.push_str("</svg>\n");
-        svg
+    // Сроки партий.
+    for batch in &schedule.batches {
+        let color = batch_line_color(batch.id, batch_count);
+        let dx = x(batch.due_time);
+        let _ = writeln!(svg, r#"<line x1="{dx}" y1="{0}" x2="{dx}" y2="{1}" stroke="{color}" stroke-width="1.5" stroke-dasharray="5 3"/>"#, top - 8.0, top + plot_height);
+        let _ = writeln!(svg, r#"<text x="{dx}" y="{0}" text-anchor="middle" fill="{color}">d{1}</text>"#, top - 12.0, batch.id);
     }
 }
 
@@ -168,6 +237,30 @@ mod tests {
         assert!(svg.contains("операция 0:") && svg.contains("операция 1:"));
         assert_eq!(svg.matches("опаздывает").count(), 1);
         assert!(svg.contains("тест &lt;&amp;&gt;"), "title must be escaped");
+    }
+
+    #[test]
+    fn comparison_draws_both_schedules_on_one_scale() {
+        // Две машины, A и B по 4 и цепочка C → D: до улучшения 12, после 8.
+        let mut before = Schedule::new();
+        before.add_resource_group(ResourceGroup::new(0, 2));
+        before.add_batch(Batch::new(0, 0, 8, 0));
+        for id in 0..4 {
+            before.add_operation(Operation::new(id, 4, 0, 0));
+        }
+        before.add_precedence(2, 3);
+        before.compute(&SerialScheduler, SortStrategy::ShortestDurationFirst).unwrap();
+        let mut after = before.clone();
+        assert!(after.improve(&SerialScheduler, 10).unwrap() > 0);
+
+        let svg = before.render_comparison_svg(&after, "сравнение");
+
+        assert!(svg.contains("До улучшения: длительность 12") && svg.contains("После улучшения: длительность 8"));
+        assert!(svg.contains("длительность 12 → 8 (-4)"));
+        assert_eq!(svg.matches("<title>операция 0:").count(), 2, "every operation is drawn in both panels");
+        assert!(svg.contains("опоздание 4 → 0"), "legend shows tardiness before → after");
+        // Шкала общая: подписи времени идут до 12 в обеих диаграммах.
+        assert_eq!(svg.matches(">12</text>").count(), 2);
     }
 
     #[test]
