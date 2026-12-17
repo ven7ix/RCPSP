@@ -192,7 +192,7 @@ fn save_example_schedules(base_schedule: &Schedule, label: &str, config: &Improv
             };
             // Ссылка относительно schedules/ (для index.html), в самой папке алгоритма — только стратегия.
             let file = format!("{scheduler_folder}/{strategy:?}.svg");
-            let title = format!("{}, стратегия {strategy:?}, задача {}{suffix}; ничьи: назад {:?}, вперёд {:?}", scheduler.name(), out.task_name, config.backward, config.forward);
+            let title = format!("{}, стратегия {strategy:?}, задача {}{suffix}. Разрешение ничьих: обратная {:?}, прямая {:?}", scheduler.name(), out.task_name, config.backward, config.forward);
             let path = scheduler_dir.join(format!("{strategy:?}.svg"));
             match before.save_comparison_svg(&backward, &after, &path, &title) {
                 Ok(()) => rows.push(ComparisonRow { scheduler: scheduler.name(), strategy, file, accepted, before: Outcome::of(&before), after: Outcome::of(&after) }),

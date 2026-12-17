@@ -257,7 +257,7 @@ impl Schedule {
                 let float_class = if data.float[op.id] == 0 { " class=\"bad\"" } else { "" };
                 let _ = writeln!(html, "<tr><td class=\"l\">{}</td><td>{}</td><td>{}</td><td>G{}</td><td class=\"l\">{preds}</td><td>{}</td><td>{}</td><td{float_class}>{}</td></tr>", op.id, op.duration, op.assigned_batch_id, op.assigned_resource_group_id, data.earliest_start[op.id], data.latest_start[op.id], data.float[op.id]);
             }
-            html.push_str("</table>\n<p class=\"note\">Резерв 0 (красным) — операция на критическом пути без учета ресурсов.</p>\n");
+            html.push_str("</table>\n<p class=\"note\">Резерв 0 (красным) - операция на критическом пути без учета ресурсов.</p>\n");
         }
 
         html.push_str("</body></html>\n");
