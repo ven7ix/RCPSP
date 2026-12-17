@@ -1,4 +1,4 @@
-//! Визуализация условия задачи (а не её решения):
+//! Визуализация условия задачи (а не ее решения):
 //! - граф зависимостей в SVG: слева направо по «глубине» операции, цвет — партия,
 //!   красным выделен критический путь (операции без резерва, если игнорировать ресурсы);
 //! - описание условий в HTML: сводка, нижние оценки длительности, таблицы групп ресурсов, партий
@@ -28,7 +28,7 @@ const MAX_OPERATIONS_IN_TABLE: usize = 100;
 const CRITICAL: &str = "#d00000";
 
 /// Сохраняет файлы условия в `out.problem_dir`: `task.json` и `dependency_graph.svg`,
-/// а при `out.describe_conditions` ещё и `conditions.html`.
+/// а при `out.describe_conditions` еще и `conditions.html`.
 pub fn save_problem_files(schedule: &Schedule, out: &RunOutput, label: &str) {
     let title = if label.is_empty() { out.task_name.clone() } else { format!("{}, {label}", out.task_name) };
 
@@ -66,7 +66,7 @@ impl Schedule {
         std::fs::write(path, svg).map_err(|e| e.to_string())
     }
 
-    /// Слой каждой операции — длина самого длинного пути (в связях) до неё.
+    /// Слой каждой операции — длина самого длинного пути (в связях) до нее.
     /// `Err`, если в графе есть цикл.
     fn dependency_layers(&self) -> Result<Vec<usize>, String> {
         let mut remaining = self.predecessor_counts();
@@ -160,9 +160,9 @@ impl Schedule {
         let _ = writeln!(svg, r##"<defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#8a8a8a"/></marker><marker id="arrow-critical" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="{CRITICAL}"/></marker></defs>"##);
         let _ = writeln!(svg, r#"<rect width="100%" height="100%" fill="white"/>"#);
         let _ = writeln!(svg, r#"<text x="{MARGIN}" y="24" font-size="15" font-weight="bold">Граф зависимостей: {}</text>"#, escape(title));
-        let _ = writeln!(svg, r#"<text x="{MARGIN}" y="44">операций: {}, связей: {edge_count}, критический путь без учёта ресурсов: {project_end}</text>"#, self.operations.len());
-        let _ = writeln!(svg, r#"<text x="{MARGIN}" y="62">Узел: номер операции, ниже «d» — длительность и «G» — группа ресурсов. Стрелка a → b: a должна закончиться до начала b.</text>"#);
-        let _ = writeln!(svg, r#"<text x="{MARGIN}" y="80" fill="{CRITICAL}">Красная рамка и стрелки — критический путь (резерв 0).</text>"#);
+        let _ = writeln!(svg, r#"<text x="{MARGIN}" y="44">операций: {}, связей: {edge_count}, критический путь (без учета ресурсов): {project_end}</text>"#, self.operations.len());
+        let _ = writeln!(svg, r#"<text x="{MARGIN}" y="62">узел: индекс операции, "d" - длительность, "G" - группа ресурсов. Стрелка a -> b: a должна закончиться до начала b</text>"#);
+        let _ = writeln!(svg, r#"<text x="{MARGIN}" y="80" fill="{CRITICAL}">красная рамка и стрелки - критический путь</text>"#);
         for batch in &self.batches {
             let (column, row) = (batch.id % LEGEND_COLUMNS, batch.id / LEGEND_COLUMNS);
             let (lx, ly) = (MARGIN + column as f64 * LEGEND_STEP, 96.0 + row as f64 * LEGEND_ROW);
@@ -204,7 +204,7 @@ impl Schedule {
         let critical_path = data.earliest_finish.iter().copied().max().unwrap_or(0);
         let edge_count: usize = self.operations.iter().map(|op| op.successor_ids.len()).sum();
 
-        // Загрузка групп ресурсов: сколько работы приходится на группу и за сколько её можно выполнить.
+        // Загрузка групп ресурсов: сколько работы приходится на группу и за сколько ее можно выполнить.
         let group_stats: Vec<(usize, Time, Option<Time>)> = self
             .resource_groups
             .iter()
@@ -223,8 +223,8 @@ impl Schedule {
         html.push_str("<style>body{font-family:sans-serif;margin:24px;color:#222;max-width:1100px}table{border-collapse:collapse;margin:8px 0 24px}th,td{border:1px solid #ccc;padding:4px 10px;text-align:right}th{background:#f2f2f2}td.l,th.l{text-align:left}.bad{color:#d00000;font-weight:bold}.ok{color:#1a7f37}.swatch{display:inline-block;width:12px;height:12px;border:1px solid #666;vertical-align:middle;margin-right:6px}.note{color:#555}</style></head><body>\n");
         let _ = writeln!(html, "<h1>Условия задачи: {}</h1>\n<p class=\"note\">{}</p>", escape(title), escape(description));
 
-        let _ = writeln!(html, "<h2>Сводка</h2>\n<table><tr><td class=\"l\">Операций</td><td>{}</td></tr><tr><td class=\"l\">Связей (предшествований)</td><td>{edge_count}</td></tr><tr><td class=\"l\">Партий</td><td>{}</td></tr><tr><td class=\"l\">Групп ресурсов</td><td>{}</td></tr><tr><td class=\"l\">Суммарная длительность операций</td><td>{}</td></tr><tr><td class=\"l\">Критический путь (без учёта ресурсов)</td><td>{critical_path}</td></tr><tr><td class=\"l\">Нижняя оценка по загрузке ресурсов</td><td>{load_bound}</td></tr><tr><td class=\"l\"><b>Нижняя оценка длительности расписания</b></td><td><b>{lower_bound}</b></td></tr></table>", self.operations.len(), self.batches.len(), self.resource_groups.len(), self.operations.iter().map(|op| u64::from(op.duration)).sum::<u64>());
-        let _ = writeln!(html, "<p class=\"note\">Нижняя оценка — максимум из критического пути и загрузки самой нагруженной группы (работа группы ÷ число её ресурсов, с округлением вверх). Реальная длительность не может быть меньше.</p>");
+        let _ = writeln!(html, "<h2>Сводка</h2>\n<table><tr><td class=\"l\">Операций</td><td>{}</td></tr><tr><td class=\"l\">Связей (предшествований)</td><td>{edge_count}</td></tr><tr><td class=\"l\">Партий</td><td>{}</td></tr><tr><td class=\"l\">Групп ресурсов</td><td>{}</td></tr><tr><td class=\"l\">Суммарная длительность операций</td><td>{}</td></tr><tr><td class=\"l\">Критический путь (без учета ресурсов)</td><td>{critical_path}</td></tr><tr><td class=\"l\">Нижняя оценка по загрузке ресурсов</td><td>{load_bound}</td></tr><tr><td class=\"l\"><b>Нижняя оценка длительности расписания</b></td><td><b>{lower_bound}</b></td></tr></table>", self.operations.len(), self.batches.len(), self.resource_groups.len(), self.operations.iter().map(|op| u64::from(op.duration)).sum::<u64>());
+        let _ = writeln!(html, "<p class=\"note\">Нижняя оценка — максимум из критического пути и загрузки самой нагруженной группы (работа группы ÷ число ее ресурсов, с округлением вверх). Реальная длительность не может быть меньше.</p>");
 
         html.push_str("<h2>Группы ресурсов</h2>\n<table><tr><th class=\"l\">Группа</th><th>Ресурсов</th><th>Операций</th><th>Суммарная работа</th><th>Минимум по загрузке</th></tr>\n");
         for (group, &(count, work, bound)) in self.resource_groups.iter().zip(&group_stats) {
@@ -257,7 +257,7 @@ impl Schedule {
                 let float_class = if data.float[op.id] == 0 { " class=\"bad\"" } else { "" };
                 let _ = writeln!(html, "<tr><td class=\"l\">{}</td><td>{}</td><td>{}</td><td>G{}</td><td class=\"l\">{preds}</td><td>{}</td><td>{}</td><td{float_class}>{}</td></tr>", op.id, op.duration, op.assigned_batch_id, op.assigned_resource_group_id, data.earliest_start[op.id], data.latest_start[op.id], data.float[op.id]);
             }
-            html.push_str("</table>\n<p class=\"note\">Резерв 0 (красным) — операция на критическом пути без учёта ресурсов.</p>\n");
+            html.push_str("</table>\n<p class=\"note\">Резерв 0 (красным) — операция на критическом пути без учета ресурсов.</p>\n");
         }
 
         html.push_str("</body></html>\n");

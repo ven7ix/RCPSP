@@ -62,13 +62,13 @@ struct Panel<'a> {
 
 impl Schedule {
     /// Рисует расписание и сохраняет его в SVG-файл. `title` попадает в заголовок картинки.
-    /// Расписание должно быть построено: непоставленные операции не рисуются.
+    /// Расписание должно быть построено: не поставленные операции не рисуются
     pub fn save_svg(&self, path: impl AsRef<std::path::Path>, title: &str) -> std::io::Result<()> {
         std::fs::write(path, self.render_svg(title))
     }
 
     /// Рисует три расписания одной задачи друг под другом на общей шкале времени:
-    /// `self` — исходное, `backward` — результат обратного прохода (всё сдвинуто как можно
+    /// `self` — исходное, `backward` — результат обратного прохода (все сдвинуто как можно
     /// позже), `improved` — итог улучшения. Так видно, как работает алгоритм.
     pub fn save_comparison_svg(&self, backward: &Schedule, improved: &Schedule, path: impl AsRef<std::path::Path>, title: &str) -> std::io::Result<()> {
         std::fs::write(path, self.render_comparison_svg(backward, improved, title))
@@ -79,7 +79,7 @@ impl Schedule {
     }
 
     fn render_comparison_svg(&self, backward: &Schedule, improved: &Schedule, title: &str) -> String {
-        let change = |before: f64, after: f64| format!("{before} → {after}");
+        let change = |before: f64, after: f64| format!("{before} -> {after}");
         let (before_time, after_time) = (self.total_execute_time(), improved.total_execute_time());
         let note = format!(
             "Изменение: длительность {} ({:+}), суммарное опоздание {}, максимальное опоздание {}",
@@ -90,7 +90,7 @@ impl Schedule {
         );
         let panels = [
             Panel { heading: Some("До улучшения"), schedule: self },
-            Panel { heading: Some("Обратное расписание (1-й проход: всё сдвинуто как можно позже)"), schedule: backward },
+            Panel { heading: Some("Обратное расписание (проход 1)"), schedule: backward },
             Panel { heading: Some("После улучшения"), schedule: improved },
         ];
         render_panels(title, &panels, &[note])
@@ -98,7 +98,7 @@ impl Schedule {
 }
 
 /// Рисует одну или несколько диаграмм одной задачи на общей шкале времени.
-/// Группы ресурсов, партии и легенда берутся из первого расписания.
+/// Группы ресурсов, партии и легенда берется из первого расписания
 fn render_panels(title: &str, panels: &[Panel], notes: &[String]) -> String {
     let first = panels[0].schedule;
     let batch_count = first.batches.len();
@@ -153,12 +153,12 @@ fn render_panels(title: &str, panels: &[Panel], notes: &[String]) -> String {
         draw_panel(&mut svg, panel.schedule, &rows, top, horizon, &x, scale);
     }
 
-    // Легенда: опоздание каждой партии во всех расписаниях по порядку («до → после»).
+    // Легенда: опоздание каждой партии во всех расписаниях по порядку («до -> после»).
     let tardiness: Vec<Vec<Time>> = panels.iter().map(|p| p.schedule.batch_tardiness()).collect();
-    let _ = writeln!(svg, r#"<text x="{LEFT}" y="{legend_top}" font-weight="bold">Партии (красная рамка — операция закончилась позже срока партии)</text>"#);
+    let _ = writeln!(svg, r#"<text x="{LEFT}" y="{legend_top}" font-weight="bold">Партии (красная рамка - операция закончилась позже срока партии)</text>"#);
     for batch in &first.batches {
         let y = legend_top + (batch.id as f64 + 1.0) * LEGEND_ROW;
-        let late = tardiness.iter().map(|t| t[batch.id].to_string()).collect::<Vec<_>>().join(" → ");
+        let late = tardiness.iter().map(|t| t[batch.id].to_string()).collect::<Vec<_>>().join(" -> ");
         let _ = writeln!(svg, r##"<rect x="{LEFT}" y="{0}" width="14" height="14" fill="{1}" stroke="#666" stroke-width="0.5"/>"##, y - 11.0, batch_color(batch.id, batch_count));
         let _ = writeln!(svg, r#"<text x="{0}" y="{y}">партия {1}: старт {2}, срок {3}, приоритет {4}, опоздание {late}</text>"#, LEFT + 22.0, batch.id, batch.start_time, batch.due_time, batch.priority);
     }
@@ -246,7 +246,7 @@ mod tests {
 
     #[test]
     fn comparison_draws_both_schedules_on_one_scale() {
-        // Две машины, A и B по 4 и цепочка C → D: до улучшения 12, после 8.
+        // Две машины, A и B по 4 и цепочка C -> D: до улучшения 12, после 8.
         let mut before = Schedule::new();
         before.add_resource_group(ResourceGroup::new(0, 2));
         before.add_batch(Batch::new(0, 0, 8, 0));
@@ -262,10 +262,10 @@ mod tests {
         let svg = before.render_comparison_svg(&backward, &after, "сравнение");
 
         assert!(svg.contains("До улучшения: длительность 12") && svg.contains("После улучшения: длительность 8"));
-        assert!(svg.contains("длительность 12 → 8 (-4)"));
+        assert!(svg.contains("длительность 12 -> 8 (-4)"));
         assert_eq!(svg.matches("<title>операция 0:").count(), 3, "every operation is drawn in all three panels");
         assert!(svg.contains("Обратное расписание"));
-        assert!(svg.contains("опоздание 4 → 0"), "legend shows tardiness before → after");
+        assert!(svg.contains("опоздание 4 -> 0"), "legend shows tardiness before -> after");
         // Шкала общая: подписи времени идут до 12 в обеих диаграммах.
         assert_eq!(svg.matches(">12</text>").count(), 3);
     }
