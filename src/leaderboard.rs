@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
+use crate::charts::{BLUE, BarChart, DARK_BLUE, DARK_GREEN, GREEN, Series};
 use crate::improvement::ImproveConfig;
 use crate::output::RunOutput;
 use crate::priority::SortStrategy;
@@ -48,11 +49,21 @@ struct Outcome {
     total_tardiness: u64,
     /// Наибольшее опоздание среди партий.
     max_tardiness: Time,
+    /// Сколько партий закончилось не позже срока и сколько их всего.
+    on_time_batches: usize,
+    batches: usize,
 }
 
 impl Outcome {
     fn of(schedule: &Schedule) -> Self {
-        Self { time: schedule.total_execute_time(), total_tardiness: schedule.total_tardiness(), max_tardiness: schedule.max_tardiness() }
+        let tardiness = schedule.batch_tardiness();
+        Self {
+            time: schedule.total_execute_time(),
+            total_tardiness: schedule.total_tardiness(),
+            max_tardiness: schedule.max_tardiness(),
+            on_time_batches: tardiness.iter().filter(|&&t| t == 0).count(),
+            batches: tardiness.len(),
+        }
     }
 }
 
@@ -61,6 +72,8 @@ struct StrategyStats {
     total_time: u64,
     total_tardiness: u64,
     max_tardiness: u64,
+    on_time_batches: usize,
+    batches: usize,
     /// Сумма мест по всем запускам (меньше — лучше).
     rank_sum: usize,
     run_count: usize,
@@ -68,7 +81,7 @@ struct StrategyStats {
 
 impl StrategyStats {
     fn new(strategy: SortStrategy) -> Self {
-        Self { strategy, total_time: 0, total_tardiness: 0, max_tardiness: 0, rank_sum: 0, run_count: 0 }
+        Self { strategy, total_time: 0, total_tardiness: 0, max_tardiness: 0, on_time_batches: 0, batches: 0, rank_sum: 0, run_count: 0 }
     }
 
     fn average(&self, sum: u64) -> f64 {
@@ -87,6 +100,11 @@ impl StrategyStats {
     /// Среднее по запускам наибольшее опоздание партии.
     fn avg_max_tardiness(&self) -> f64 {
         self.average(self.max_tardiness)
+    }
+
+    /// Доля партий (в процентах), закончившихся не позже срока, по всем запускам.
+    fn on_time_percent(&self) -> f64 {
+        if self.batches == 0 { 0.0 } else { 100.0 * self.on_time_batches as f64 / self.batches as f64 }
     }
 }
 
@@ -146,8 +164,81 @@ fn run_on_schedules(schedules: impl Iterator<Item = (u64, Schedule)>, total: usi
         }
     }
 
+    save_charts(&stats, out);
     save_example_schedules(example, example_label, &ImproveConfig::default(), out);
     save_problem_files(example, out, example_label);
+}
+
+/// Папка внутри `solution` с диаграммами лидербордов.
+const CHARTS_DIR: &str = "charts";
+
+/// Показатель лидерборда, который рисуется отдельной диаграммой.
+struct Metric {
+    file: &'static str,
+    label: &'static str,
+    decimals: usize,
+    value: fn(&StrategyStats) -> f64,
+    /// Места раздаются внутри одного режима, поэтому сравнивать режимы друг с другом по ним нельзя.
+    comparable_between_modes: bool,
+}
+
+const METRICS: [Metric; 4] = [
+    Metric { file: "total_points", label: "Total points (меньше – лучше)", decimals: 0, value: |s| s.rank_sum as f64, comparable_between_modes: false },
+    Metric { file: "avg_time", label: "Время (меньше – лучше)", decimals: 1, value: StrategyStats::avg_time, comparable_between_modes: true },
+    Metric { file: "on_time_percent", label: "Процент партий, завершенных в срок (больше – лучше)", decimals: 1, value: StrategyStats::on_time_percent, comparable_between_modes: true },
+    Metric { file: "max_tardiness", label: "Максимальное опоздание (меньше – лучше)", decimals: 1, value: StrategyStats::avg_max_tardiness, comparable_between_modes: true },
+];
+
+/// Диаграммы лидербордов: для каждого показателя — Serial против Parallel без улучшения и с ним,
+/// а для сравнимых между режимами показателей ещё и все четыре режима на одной диаграмме.
+/// Строки идут в порядке мест первого режима (Serial).
+fn save_charts(stats: &[Vec<StrategyStats>], out: &RunOutput) {
+    let dir = out.solution_dir.join(CHARTS_DIR);
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        eprintln!("Failed to create {}: {e}", dir.display());
+        return;
+    }
+    let order: Vec<SortStrategy> = {
+        let mut first: Vec<&StrategyStats> = stats[0].iter().collect();
+        first.sort_by(|a, b| a.rank_sum.cmp(&b.rank_sum).then_with(|| a.avg_time().total_cmp(&b.avg_time())));
+        first.iter().map(|s| s.strategy).collect()
+    };
+    let series_of = |mode_index: usize, name: String, color: &'static str, metric: &Metric| Series {
+        name,
+        color,
+        values: order
+            .iter()
+            .filter_map(|&strategy| stats[mode_index].iter().find(|s| s.strategy == strategy))
+            .map(metric.value)
+            .collect(),
+    };
+    // Индексы режимов в `Mode::ALL`: 0 Serial, 1 Parallel, 2 SerialImproved, 3 ParallelImproved.
+    let (serial, parallel, serial_improved, parallel_improved) = (0, 1, 2, 3);
+
+    let mut saved = 0;
+    for metric in &METRICS {
+        let mut charts = vec![
+            (format!("{}.svg", metric.file), vec![(serial, GREEN), (parallel, BLUE)]),
+            (format!("{}_improved.svg", metric.file), vec![(serial_improved, GREEN), (parallel_improved, BLUE)]),
+        ];
+        if metric.comparable_between_modes {
+            charts.push((format!("{}_comparison.svg", metric.file), vec![(serial, GREEN), (serial_improved, DARK_GREEN), (parallel, BLUE), (parallel_improved, DARK_BLUE)]));
+        }
+        for (file, modes) in charts {
+            let chart = BarChart {
+                rows: order.iter().map(|s| format!("{s:?}")).collect(),
+                series: modes.iter().map(|&(mode, color)| series_of(mode, Mode::ALL[mode].label(), color, metric)).collect(),
+                value_label: metric.label.to_string(),
+                category_label: "Стратегия сортировки".to_string(),
+                decimals: metric.decimals,
+            };
+            match chart.save_svg(dir.join(&file)) {
+                Ok(()) => saved += 1,
+                Err(e) => eprintln!("Failed to save chart {file}: {e}"),
+            }
+        }
+    }
+    println!("{saved} charts saved to {}", dir.display());
 }
 
 /// Для каждого алгоритма и каждой стратегии строит расписание, улучшает его и сохраняет картинку
@@ -263,6 +354,8 @@ fn accumulate(outcomes: &[Outcome], stats: &mut [StrategyStats]) {
         stat.total_time += u64::from(outcome.time);
         stat.total_tardiness += outcome.total_tardiness;
         stat.max_tardiness += u64::from(outcome.max_tardiness);
+        stat.on_time_batches += outcome.on_time_batches;
+        stat.batches += outcome.batches;
         stat.run_count += 1;
     }
 }
@@ -270,7 +363,7 @@ fn accumulate(outcomes: &[Outcome], stats: &mut [StrategyStats]) {
 fn save_leaderboard_to_file(path: &Path, label: &str, task_description: &str, stats: &mut [StrategyStats]) -> std::io::Result<()> {
     const NAME_WIDTH: usize = 30;
     const COL: usize = 20;
-    const COLUMNS: usize = 4;
+    const COLUMNS: usize = 5;
 
     stats.sort_by(|a, b| {
         a.rank_sum
@@ -281,12 +374,12 @@ fn save_leaderboard_to_file(path: &Path, label: &str, task_description: &str, st
     let mut file = BufWriter::new(File::create(path)?);
     writeln!(file, "{label} Leaderboard {}", "-".repeat(10 + NAME_WIDTH + COL * COLUMNS + 2 * (COLUMNS + 1) - label.len() - 13))?;
     writeln!(file, "Task: {task_description}")?;
-    writeln!(file, "{:<10}  {:<NAME_WIDTH$}  {:<COL$}  {:<COL$}  {:<COL$}  {:<COL$}", "Placement", "Strategy", "Avg time", "Avg total tardiness", "Avg max tardiness", "Total points")?;
+    writeln!(file, "{:<10}  {:<NAME_WIDTH$}  {:<COL$}  {:<COL$}  {:<COL$}  {:<COL$}  {:<COL$}", "Placement", "Strategy", "Avg time", "Avg total tardiness", "Avg max tardiness", "On time, %", "Total points")?;
     writeln!(file, "{}", "-".repeat(10 + NAME_WIDTH + COL * COLUMNS + 2 * (COLUMNS + 1)))?;
 
     for (place, s) in stats.iter().enumerate() {
         let medal = if place < 3 { (place + 1).to_string() } else { "-".to_string() };
-        writeln!(file, "{:<10}  {:<NAME_WIDTH$}  {:<COL$.1}  {:<COL$.1}  {:<COL$.1}  {:<COL$}", medal, format!("{:?}", s.strategy), s.avg_time(), s.avg_total_tardiness(), s.avg_max_tardiness(), s.rank_sum)?;
+        writeln!(file, "{:<10}  {:<NAME_WIDTH$}  {:<COL$.1}  {:<COL$.1}  {:<COL$.1}  {:<COL$.1}  {:<COL$}", medal, format!("{:?}", s.strategy), s.avg_time(), s.avg_total_tardiness(), s.avg_max_tardiness(), s.on_time_percent(), s.rank_sum)?;
     }
     file.flush()?;
 
@@ -299,7 +392,7 @@ mod tests {
     use super::*;
 
     fn outcome(time: Time, total_tardiness: u64, max_tardiness: Time) -> Outcome {
-        Outcome { time, total_tardiness, max_tardiness }
+        Outcome { time, total_tardiness, max_tardiness, on_time_batches: 0, batches: 0 }
     }
 
     #[test]
@@ -348,5 +441,32 @@ mod tests {
 
         assert_eq!(stats[0].avg_total_tardiness(), 20.0);
         assert_eq!(stats[0].avg_max_tardiness(), 8.0);
+    }
+
+    #[test]
+    fn on_time_percent_counts_batches_over_all_runs() {
+        let mut stats = vec![StrategyStats::new(SortStrategy::Random)];
+        let with = |on_time_batches, batches| Outcome { on_time_batches, batches, ..outcome(10, 0, 0) };
+
+        accumulate(&[with(3, 4)], &mut stats);
+        accumulate(&[with(1, 4)], &mut stats);
+
+        assert_eq!(stats[0].on_time_percent(), 50.0);
+    }
+
+    #[test]
+    fn leaderboard_writes_all_charts() {
+        let config = GenerationConfig { seed_count: 2, operation_chains_count: 6, ..GenerationConfig::default() };
+        let base = std::env::temp_dir().join(format!("rcpsp_charts_{}", std::process::id()));
+        let out = RunOutput::new(&base, "charts", String::new(), false).unwrap();
+
+        run_leaderboard(&config, &out);
+
+        let dir = out.solution_dir.join(CHARTS_DIR);
+        let count = std::fs::read_dir(&dir).unwrap().count();
+        assert_eq!(count, 2 * METRICS.len() + METRICS.iter().filter(|m| m.comparable_between_modes).count());
+        let svg = std::fs::read_to_string(dir.join("on_time_percent.svg")).unwrap();
+        assert!(svg.contains("Serial") && svg.contains("Parallel") && svg.contains("Процент партий"));
+        std::fs::remove_dir_all(&base).ok();
     }
 }
