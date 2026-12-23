@@ -1,6 +1,8 @@
 use rcpsp::instance::{load_instance_from_json, save_instance_to_json};
 use rcpsp::leaderboard::{run_leaderboard, run_leaderboard_for_instance};
 use rcpsp::output::{DEFAULT_OUTPUT_DIR, RunOutput};
+use rcpsp::improvement::ImproveConfig;
+use rcpsp::study::run_improvement_study;
 use rcpsp::schedule_generator::{GenerationConfig, generate_schedule, load_config_from_json};
 use std::env;
 use std::path::{Path, PathBuf};
@@ -12,6 +14,7 @@ const USAGE: &str = "usage:
 
 options:
   --out DIR     base folder for results (default: output)
+  --study       instead of the leaderboard, compare schedules without and with improvement
   --problem     also describe the task conditions in problem/conditions.html
 
 results go to <out>/<task name>/solution (leaderboards, schedule images)
@@ -33,6 +36,7 @@ fn main() {
     let mut export_path: Option<PathBuf> = None;
     let mut out_dir = PathBuf::from(DEFAULT_OUTPUT_DIR);
     let mut describe_conditions = false;
+    let mut study = false;
 
     let mut args = env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -42,6 +46,7 @@ fn main() {
             "--export" => export_path = Some(value()),
             "--out" => out_dir = value(),
             "--problem" => describe_conditions = true,
+            "--study" => study = true,
             "--help" | "-h" => fail(USAGE),
             _ if config_path.is_none() => config_path = Some(PathBuf::from(arg)),
             _ => fail(USAGE),
@@ -80,6 +85,10 @@ fn main() {
     let task_name = format!("{config_name}_seeds_{first}-{last}");
     let description = format!("random tasks generated from config {config_name}, seeds {first}..={last} ({} tasks); images and problem files show seed {first}", config.seed_count);
     let out = RunOutput::new(&out_dir, &task_name, description, describe_conditions).unwrap_or_else(|e| fail(format!("Error while creating output folder in {}: {e}", out_dir.display())));
-    run_leaderboard(&config, &out);
+    if study {
+        run_improvement_study(&config, &ImproveConfig::default(), &out);
+    } else {
+        run_leaderboard(&config, &out);
+    }
     println!("Results saved to {}", out.solution_dir.parent().unwrap_or(&out_dir).display());
 }

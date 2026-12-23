@@ -7,6 +7,7 @@
 //! - `improvement` — двусторонний проход, улучшающий готовое расписание;
 //! - `solver` — удобные точки входа (`compute`, `compute_improved`, `find_best`);
 //! - `leaderboard` — сравнение стратегий и алгоритмов на множестве сидов;
+//! - `study` — исследование улучшения расписания на множестве сидов;
 //! - `charts` — столбчатые диаграммы лидербордов в формате SVG;
 //! - `visualization` — диаграмма Ганта расписания в формате SVG;
 //! - `instance` — задача из JSON-файла вместо случайной генерации;
@@ -27,6 +28,7 @@ pub mod schedule;
 pub mod schedule_generator;
 pub mod schedulers;
 pub mod solver;
+pub mod study;
 pub mod task_view;
 pub mod time;
 pub mod visualization;
