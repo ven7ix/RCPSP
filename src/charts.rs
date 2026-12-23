@@ -68,7 +68,7 @@ pub(crate) fn axis_range(min: f64, max: f64) -> (f64, f64, f64) {
     let low = if truncated { min - 0.15 * (max - min).max(max * 0.02) } else { 0.0 };
     let step = nice_step(max - low, 7.0);
     let start = if truncated { (low / step).floor() * step } else { 0.0 };
-    let end = ((max * 1.08 - start) / step).ceil() * step + start;
+    let end = ((max + 0.08 * (max - start) - start) / step).ceil() * step + start;
     (start, end, step)
 }
 
