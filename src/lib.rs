@@ -7,12 +7,14 @@
 //! - `improvement` — двусторонний проход, улучшающий готовое расписание;
 //! - `solver` — удобные точки входа (`compute`, `compute_improved`, `find_best`);
 //! - `leaderboard` — сравнение стратегий и алгоритмов на множестве сидов;
+//! - `charts` — столбчатые диаграммы лидербордов в формате SVG;
 //! - `visualization` — диаграмма Ганта расписания в формате SVG;
 //! - `instance` — задача из JSON-файла вместо случайной генерации;
 //! - `output` — папки результатов запуска (`solution/` и `problem/`);
 //! - `task_view` — граф зависимостей и описание условий задачи;
 //! - `schedule_generator` — генерация случайной задачи.
 
+pub mod charts;
 pub mod critical_path;
 pub mod improvement;
 pub mod indices;
